@@ -138,9 +138,10 @@ window.addEventListener('lgmdm:cadena-injected', () => fillAllSliderValues(), { 
 
 // ── Multiband tabs (ARIA tablist + roving tabindex + arrow keys) ──────
 
-const mbTabs = Array.from(document.querySelectorAll<HTMLElement>('.mb-tab'));
+const getMbTabs = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('.mb-tab'));
 
 function selectMbTab(idx: number): void {
+  const mbTabs = getMbTabs();
   const tab = mbTabs[idx];
   if (!tab) return;
   mbTabs.forEach((t, i) => {
@@ -165,38 +166,48 @@ function selectMbTab(idx: number): void {
   panel.classList.add('active');
 }
 
-mbTabs.forEach((tab, idx) => {
-  tab.addEventListener('click', () => selectMbTab(idx), { signal });
-  tab.addEventListener('keydown', (e) => {
-    const ne = e as KeyboardEvent;
-    if (ne.key === 'ArrowRight' || ne.key === 'ArrowDown') {
-      ne.preventDefault();
-      const next = (idx + 1) % mbTabs.length;
-      selectMbTab(next);
-      mbTabs[next]?.focus();
-    } else if (ne.key === 'ArrowLeft' || ne.key === 'ArrowUp') {
-      ne.preventDefault();
-      const prev = (idx - 1 + mbTabs.length) % mbTabs.length;
-      selectMbTab(prev);
-      mbTabs[prev]?.focus();
-    } else if (ne.key === 'Home') {
-      ne.preventDefault();
-      selectMbTab(0);
-      mbTabs[0]?.focus();
-    } else if (ne.key === 'End') {
-      ne.preventDefault();
-      selectMbTab(mbTabs.length - 1);
-      mbTabs[mbTabs.length - 1]?.focus();
-    }
-  }, { signal });
-});
+function initMbTabs(): void {
+  getMbTabs().forEach((tab, idx) => {
+    if (tab.dataset.mbBound === '1') return;
+    tab.dataset.mbBound = '1';
+    tab.addEventListener('click', () => selectMbTab(idx), { signal });
+    tab.addEventListener('keydown', (e) => {
+      const mbTabs = getMbTabs();
+      const ne = e as KeyboardEvent;
+      if (ne.key === 'ArrowRight' || ne.key === 'ArrowDown') {
+        ne.preventDefault();
+        const next = (idx + 1) % mbTabs.length;
+        selectMbTab(next);
+        mbTabs[next]?.focus();
+      } else if (ne.key === 'ArrowLeft' || ne.key === 'ArrowUp') {
+        ne.preventDefault();
+        const prev = (idx - 1 + mbTabs.length) % mbTabs.length;
+        selectMbTab(prev);
+        mbTabs[prev]?.focus();
+      } else if (ne.key === 'Home') {
+        ne.preventDefault();
+        selectMbTab(0);
+        mbTabs[0]?.focus();
+      } else if (ne.key === 'End') {
+        ne.preventDefault();
+        selectMbTab(mbTabs.length - 1);
+        mbTabs[mbTabs.length - 1]?.focus();
+      }
+    }, { signal });
+  });
+}
+initMbTabs();
+window.addEventListener('lgmdm:cadena-injected', initMbTabs, { once: true });
 
 // ── Workflow rail / etapas ─────────────────────────────────────────────
 
-const workflowCards = Array.from(document.querySelectorAll<HTMLDetailsElement>('.process-card-collapsible'));
+function getWorkflowCards(): HTMLDetailsElement[] {
+  return Array.from(document.querySelectorAll<HTMLDetailsElement>('.process-card-collapsible'));
+}
 const workflowChips = Array.from(document.querySelectorAll<HTMLElement>('.workflow-chip'));
 
 function syncWorkflowState(): void {
+  const workflowCards = getWorkflowCards();
   const openIndex = workflowCards.findIndex((card) => card.open);
   const currentIndex = openIndex >= 0 ? openIndex : 0;
   workflowChips.forEach((chip, index) => {
@@ -206,17 +217,26 @@ function syncWorkflowState(): void {
   });
 }
 
-workflowCards.forEach((card, index) => {
-  card.addEventListener('toggle', syncWorkflowState, { signal });
-  card.dataset.stageIndex = String(index);
-});
+function initWorkflowCards(): void {
+  getWorkflowCards().forEach((card, index) => {
+    card.dataset.stageIndex = String(index);
+    if (card.dataset.workflowBound === '1') return;
+    card.dataset.workflowBound = '1';
+    card.addEventListener('toggle', syncWorkflowState, { signal });
+  });
+}
+initWorkflowCards();
+window.addEventListener('lgmdm:cadena-injected', () => {
+  initWorkflowCards();
+  syncWorkflowState();
+}, { once: true });
 
 workflowChips.forEach((chip, index) => {
   chip.setAttribute('role', 'button');
   chip.setAttribute('tabindex', '0');
   chip.setAttribute('aria-label', `Ir al paso ${index + 1}`);
   chip.addEventListener('click', () => {
-    workflowCards.forEach((card, cardIndex) => {
+    getWorkflowCards().forEach((card, cardIndex) => {
       card.open = cardIndex === index;
     });
     syncWorkflowState();

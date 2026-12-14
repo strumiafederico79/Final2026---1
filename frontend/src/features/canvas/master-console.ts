@@ -65,8 +65,10 @@ interface ConsoleState {
   };
 
   function mirror(srcId: string, dstId: string) {
-    const src = byId(srcId) as HTMLInputElement | null, dst = byId(dstId) as HTMLInputElement | null;
+    const src = document.getElementById(srcId) as HTMLInputElement | null, dst = byId(dstId) as HTMLInputElement | null;
     if (!src || !dst) return;
+    if (dst.dataset.mirrorSrc === srcId) return;
+    dst.dataset.mirrorSrc = srcId;
     dst.value = src.value;
     const event: string = dst.tagName === 'SELECT' || dst.type === 'checkbox' ? 'change' : 'input';
     dst.addEventListener(event, () => {
@@ -106,11 +108,11 @@ interface ConsoleState {
   }
 
   function updateReadouts() {
-    const input = Number(byId<HTMLInputElement>('s-ingain')?.value ?? 0);
-    const ct = Number(byId<HTMLInputElement>('s-thresh')?.value ?? -18);
-    const cr = Number(byId<HTMLInputElement>('s-ratio')?.value ?? 4);
-    const sw = Number(byId<HTMLInputElement>('s-width')?.value ?? 1);
-    const ceil = Number(byId<HTMLInputElement>('s-ceiling')?.value ?? .891);
+    const input = Number((document.getElementById('s-ingain') as HTMLInputElement | null)?.value ?? 0);
+    const ct = Number((document.getElementById('s-thresh') as HTMLInputElement | null)?.value ?? -18);
+    const cr = Number((document.getElementById('s-ratio') as HTMLInputElement | null)?.value ?? 4);
+    const sw = Number((document.getElementById('s-width') as HTMLInputElement | null)?.value ?? 1);
+    const ceil = Number((document.getElementById('s-ceiling') as HTMLInputElement | null)?.value ?? .891);
     const setText = (id: string, text: string): void => { const el = byId(id); if (el) el.textContent = text; };
     setText('consoleInputReadout', formatDbValue(input));
     setText('consoleCompReadout', `${ct.toFixed(1)} dB · ${cr.toFixed(1)}:1`);
@@ -633,11 +635,20 @@ interface ConsoleState {
     }, 350);
   }
 
+  function wireMirrors(): void {
+    mirror(refs.input[0], refs.input[1]); mirror(refs.compThreshold[0], refs.compThreshold[1]); mirror(refs.compRatio[0], refs.compRatio[1]); mirror(refs.stereo[0], refs.stereo[1]); mirror(refs.limiter[0], refs.limiter[1]);
+  }
+  window.addEventListener('lgmdm:cadena-injected', () => {
+    wireMirrors();
+    updateReadouts();
+    updateStageCards();
+  }, { once: true });
+
   let wired = false;
   function wire(){
     if (wired) return;
     wired = true;
-    mirror(refs.input[0], refs.input[1]); mirror(refs.compThreshold[0], refs.compThreshold[1]); mirror(refs.compRatio[0], refs.compRatio[1]); mirror(refs.stereo[0], refs.stereo[1]); mirror(refs.limiter[0], refs.limiter[1]);
+    wireMirrors();
     const _waveformCanvas = byId<HTMLCanvasElement>('lgmdmWaveformCanvas');
     if (_waveformCanvas && typeof window.setupCanvasResize === 'function') {
       state._waveformCleanup = window.setupCanvasResize(_waveformCanvas, () => drawWaveform());

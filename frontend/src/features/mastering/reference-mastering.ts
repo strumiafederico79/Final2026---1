@@ -1358,10 +1358,17 @@ function renderReferenceMatch(rm: Record<string, unknown>, refAnalysis: Record<s
 
 // ── A/B Panel ──────────────────────────────────────────────────────
 
-(byId<HTMLButtonElement>('btnAB'))?.addEventListener('click', () => {
-  if (!lgState().selectedFile) return;
-  showABPanel();
-});
+function bindBtnAB(): void {
+  const btn = byId<HTMLButtonElement>('btnAB');
+  if (!btn || btn.dataset.abBound === '1') return;
+  btn.dataset.abBound = '1';
+  btn.addEventListener('click', () => {
+    if (!lgState().selectedFile) return;
+    showABPanel();
+  });
+}
+bindBtnAB();
+window.addEventListener('lgmdm:cadena-injected', bindBtnAB, { once: true });
 
 function showABPanel(): void {
   let wrap = document.getElementById('abPanelWrap');
@@ -1449,13 +1456,20 @@ function playAB(slot: 'A' | 'B'): void {
 
 // ── Multi-Reference (5 referencias con pesos) ───────────────────────
 
-document.getElementById('btnMultiRef')?.addEventListener('click', () => {
-  if (!lgState().selectedFile) {
-    lgUi().showStatus?.(null, 'Subí un archivo primero.', 'error');
-    return;
-  }
-  openMultiRefModal();
-});
+function bindBtnMultiRef(): void {
+  const btn = document.getElementById('btnMultiRef');
+  if (!btn || btn.dataset.multiRefBound === '1') return;
+  btn.dataset.multiRefBound = '1';
+  btn.addEventListener('click', () => {
+    if (!lgState().selectedFile) {
+      lgUi().showStatus?.(null, 'Subí un archivo primero.', 'error');
+      return;
+    }
+    openMultiRefModal();
+  });
+}
+bindBtnMultiRef();
+window.addEventListener('lgmdm:cadena-injected', bindBtnMultiRef, { once: true });
 
 function openMultiRefModal(): void {
   const existing = document.getElementById('multiRefModal');
