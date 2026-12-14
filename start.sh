@@ -24,6 +24,12 @@
 #    FRONTEND_PORT (5173)  BACKEND_PORT (8000)
 #    LGMDM_DIR                     ruta al repo si no está junto a este script
 #    SKIP_APT=1                    no tocar paquetes del sistema
+#
+#  Convención de puertos en esta máquina (ver /root/PUERTOS.md):
+#  el 8000 es exclusivo de la copia canónica /root/edit/*; cualquier otra
+#  copia bajo /root/* se levanta con BACKEND_PORT=8001 o superior
+#  (/root/master/Final2026---=8001, /root/Final2026---=8002,
+#  /root/lgmdm-studio=8003).
 # ============================================================================
 set -Eeuo pipefail
 

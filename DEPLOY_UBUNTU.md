@@ -134,6 +134,8 @@ El comando de build genera los archivos estáticos en `frontend/dist`. Para los 
 
 El backend se mantendrá enlazado a `127.0.0.1:8000`; el navegador llegará al backend a través del proxy de Vite. Por eso solo hace falta permitir el puerto `5173` desde la red.
 
+> **Convención de puertos en esta máquina (ver `/root/PUERTOS.md`):** el `8000` de esta guía corresponde a la copia canónica `/root/edit/Final2026---` y es exclusivo de ella. Cualquier otra copia bajo `/root/*` debe levantarse en 8001 o superior (master=8001, `/root/Final2026---`=8002, lgmdm-studio=8003), por ejemplo con `BACKEND_PORT=8001` vía `start.sh` o `--port 8001` en uvicorn a mano.
+
 Si UFW está activo o quieres activarlo, permite SSH antes de activarlo para no perder la conexión remota:
 
 ```bash
