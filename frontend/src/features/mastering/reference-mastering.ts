@@ -957,7 +957,7 @@ function startReferencePolling(jobId: string): void {
           abBtn = document.createElement('button');
           abBtn.id = 'btnRefAB';
           abBtn.className = 'btn';
-          abBtn.style.cssText = 'display:block;margin-top:0.4rem;background:var(--ui-surface-2);border:1px solid var(--ui-accent-2);color:var(--ui-accent-2);font-size:0.75rem';
+          abBtn.classList.add('multi-ref-ab-btn');
           abBtn.textContent = '⇄ A/B Original vs Master';
           btn.parentElement?.insertBefore(abBtn, btn.nextSibling);
         }
@@ -1463,10 +1463,10 @@ function openMultiRefModal(): void {
 
   const modal = document.createElement('div');
   modal.id = 'multiRefModal';
-  modal.style.cssText = 'position:fixed;inset:0;z-index:var(--z-modal,1200);background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;';
+  modal.className = 'multi-ref-modal';
 
   const box = document.createElement('div');
-  box.style.cssText = 'background:var(--ui-panel-bg,#1a1a2e);border-radius:12px;padding:24px;max-width:600px;width:90%;max-height:80vh;overflow-y:auto;border:1px solid var(--ui-border,#333);';
+  box.className = 'multi-ref-box';
 
   box.innerHTML = `
     <h2 style="margin:0 0 16px;color:var(--ui-text,#e0e0e0);">🎯 Matching Timbral Multivariable</h2>
@@ -1494,12 +1494,12 @@ function openMultiRefModal(): void {
     const idx = refData.length;
     refData.push({ file: null, weight: 1.0 });
     const slot = document.createElement('div');
-    slot.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0;padding:8px;border-radius:6px;background:rgba(255,255,255,0.03);';
+    slot.className = 'multi-ref-slot';
     slot.innerHTML = `
-      <input type="file" accept="audio/*" class="multi-ref-file" style="flex:1;font-size:var(--text-2xs);" />
-      <label style="font-size:var(--text-2xs);color:var(--ui-text-dim,#aaa);">Peso:</label>
-      <input type="range" min="0" max="100" step="5" value="50" class="multi-ref-weight" style="width:80px;" />
-      <span class="multi-ref-weight-val" style="font-size:var(--text-2xs);color:var(--ui-text,#e0e0e0);min-width:30px;">50%</span>
+      <input type="file" accept="audio/*" class="multi-ref-file" />
+      <label class="multi-ref-label">Peso:</label>
+      <input type="range" min="0" max="100" step="5" value="50" class="multi-ref-weight" />
+      <span class="multi-ref-weight-val">50%</span>
     `;
     const fileInput = slot.querySelector('.multi-ref-file') as HTMLInputElement;
     const weightInput = slot.querySelector('.multi-ref-weight') as HTMLInputElement;

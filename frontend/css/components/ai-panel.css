@@ -36,7 +36,7 @@
         z-index: var(--z-ai-panel, 1150);
         width: 370px;
         max-width: calc(100vw - var(--space-8));
-        height: min(540px, calc(100vh - 8rem));
+        height: min(540px, calc(100dvh - 8rem));
         background: var(--ui-surface);
         border: 1px solid var(--ui-border-2);
         border-radius: var(--radius);

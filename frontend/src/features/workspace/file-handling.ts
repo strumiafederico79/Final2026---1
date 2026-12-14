@@ -312,7 +312,7 @@ function renderLibraryList(files: Array<{ id: string; original_filename: string;
     delBtn.textContent = '🗑';
     delBtn.title = 'Borrar de la librería';
     delBtn.setAttribute('aria-label', `Borrar ${f.original_filename} de la librería`);
-    delBtn.style.cssText = 'background:none;border:none;color:inherit;opacity:.6;cursor:pointer;flex-shrink:0;';
+    delBtn.className = 'library-delete-btn';
     delBtn.addEventListener('click', async (e) => {
       e.stopPropagation();
       if (!confirm(`¿Borrar "${f.original_filename}" de la librería?`)) return;

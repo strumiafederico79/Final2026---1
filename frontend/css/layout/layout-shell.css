@@ -1,4 +1,5 @@
-/* LGMDM Layout Shell — single geometry authority
+/* LGMDM Layout Shell — geometry authority del shell (tokens en tokens.css;
+   excepción responsive <=959px documentada ahí)
    FIX18: .main-container > .sidebar | #sidebarResizeHandle | .content-area
    owns the app shell. Legacy component styles stay in lgmdm.css. */
 
@@ -203,7 +204,7 @@ body {
   position: fixed;
   left: 6px;
   top: 64px;
-  z-index: 500;
+  z-index: var(--z-sidebar-toggle, 500);
   width: 28px;
   height: 28px;
   background: var(--ui-surface-ghost);
@@ -228,6 +229,7 @@ body.lgmdm-layout-dragging * {
    geometry, content-area) and responsive.css (content half: grids, buttons,
    inputs). When editing tablet styles, check BOTH files. */
 @media (max-width: 959px) {
+  /* Sidebar a ancho completo en tablet: override responsive de tokens.css */
   :root {
     --lg-sidebar-min-w: 0px;
     --lg-sidebar-w: 100%;

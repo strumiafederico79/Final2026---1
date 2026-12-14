@@ -3186,8 +3186,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         btn = document.createElement('button');
         btn.id = 'btnOpenPremiumSuite';
         btn.type = 'button';
-        btn.className = 'header-btn';
-        btn.style.cssText = 'width: auto; padding: 0 10px; font-weight: 800; font-size: 10px; color: var(--ui-accent, #52f2bd); display: flex; align-items: center; gap: 5px; cursor: pointer;';
+        btn.className = 'header-btn header-btn--premium-fallback';
         btn.innerHTML = '<svg class="header-btn-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5L2 6l6 7.5 6-7.5-2-3.5H4z"/><path d="M2 6h12"/><path d="M5.5 2.5L7 6l1 7.5 1-7.5 1.5-3.5"/></svg><span>SUITE PRO</span>';
         btn.title = 'Suite de Funciones Premium (23 herramientas avanzadas)';
         headerRight.prepend(btn);

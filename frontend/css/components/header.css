@@ -15,11 +15,10 @@
   max-height: var(--lg-shell-header-h, 56px);
   padding: 0 var(--space-4);
   gap: var(--space-4);
-  box-sizing: border-box;
   width: 100%;
   flex-shrink: 0;
   position: relative;
-  z-index: 50;
+  z-index: var(--z-header, 50);
 }
 
 /* ── 1. Left Zone: Brand Lockup ── */
@@ -98,7 +97,6 @@
   height: 28px;
   padding: 0 14px;
   border-radius: 20px;
-  box-sizing: border-box;
   white-space: nowrap;
   pointer-events: auto;
 }
@@ -133,7 +131,6 @@
   font-weight: 700;
   border-radius: var(--radius-md, 8px);
   gap: 6px;
-  box-sizing: border-box;
   white-space: nowrap;
   cursor: pointer;
   line-height: 1;
@@ -167,7 +164,6 @@
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md, 8px);
-  box-sizing: border-box;
   margin: 0;
 }
 
@@ -201,4 +197,17 @@
   cursor: pointer;
   line-height: 1;
   margin: 0;
+}
+
+/* ── Botón premium de fallback (creado por TS si falta en el DOM) ── */
+.header-btn.header-btn--premium-fallback {
+  width: auto;
+  padding: 0 10px;
+  font-weight: 800;
+  font-size: var(--text-2xs);
+  color: var(--ui-accent, #52f2bd);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
 }

@@ -42,6 +42,8 @@
   --shadow-modal: 0 16px 40px rgba(0, 0, 0, .35);
 
   /* ── Shell layout (migrado de layout-shell.css) ── */
+  /* En <=959px, layout-shell.css redefine --lg-sidebar-* a 100%/0:
+     override responsive intencional, no una segunda definición suelta. */
   --lg-shell-header-h: clamp(56px, 5vh, 72px);
   --lg-header-h:       var(--lg-shell-header-h);
   --lg-sidebar-w:      clamp(250px, 22vw, 520px);
@@ -75,7 +77,9 @@
 
   /* ── Z-index scale (semantic) ── */
   --z-base:        0;
+  --z-header:      50;    /* app header */
   --z-handle:      400;   /* resize handles */
+  --z-sidebar-toggle: 500; /* sidebar uncollapse btn */
   --z-aurora:      90;    /* aurora spectrum bottom strip */
   --z-insert-rack: 1000;  /* pro insert rack flotante */
   --z-toast:       1100;  /* toast notifications */

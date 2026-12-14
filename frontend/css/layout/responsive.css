@@ -57,7 +57,7 @@
 
   /* Inputs */
   input[type="range"] {
-    height: var(--lg-range-h, 8px);
+    height: var(--lg-range-h, 4px);
   }
 
   .live-spectrum-wrap canvas,
@@ -132,26 +132,7 @@
     font-size: var(--text-lg);
   }
 
-  /* F5.9 — En ≤360px: header sin texto, solo iconos. Oculta historyToggleBtn
-     (icon-only clock) para liberar espacio. Mantiene theme-switcher-btn
-     + logout-btn como iconos accesibles via aria-label. */
-  @media (max-width: 360px) {
-    .header-btn > span:not([aria-hidden]) {
-      display: none;
-    }
-    #historyToggleBtn {
-      display: none;
-    }
-    .app-header {
-      padding: 0 var(--space-1);
-    }
-    .header-left {
-      flex: 0 0 auto;
-    }
-    .header-right {
-      gap: 2px;
-    }
-  }
+
 
   /* STATUS BAR */
   .status-bar {
@@ -363,6 +344,28 @@
     padding: 6px var(--space-2);
   }
 }
+
+/* F5.9 — En ≤360px: header sin texto, solo iconos. Oculta historyToggleBtn
+   (icon-only clock) para liberar espacio. Mantiene theme-switcher-btn
+   + logout-btn como iconos accesibles via aria-label. */
+@media (max-width: 360px) {
+  .header-btn > span:not([aria-hidden]) {
+    display: none;
+  }
+  #historyToggleBtn {
+    display: none;
+  }
+  .app-header {
+    padding: 0 var(--space-1);
+  }
+  .header-left {
+    flex: 0 0 auto;
+  }
+  .header-right {
+    gap: 2px;
+  }
+}
+
 
 /* ─────────────────────────────────────────────────────────────────────────
     CONSOLIDATED RESPONSIVE RULES (migrated from various files 2026-09-20)

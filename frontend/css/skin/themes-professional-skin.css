@@ -48,7 +48,7 @@ body::before {
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   position: relative;
-  z-index: 50;
+  z-index: var(--z-header, 50);
 }
 
 .brand-lockup .logo {

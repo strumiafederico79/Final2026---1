@@ -212,3 +212,13 @@
         color: var(--ui-bg);
         font-weight: 700;
       }
+
+/* ── Botón borrar de la librería (migrado desde file-handling.ts) ── */
+.library-delete-btn {
+  background: none;
+  border: none;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  flex-shrink: 0;
+}
