@@ -222,8 +222,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Node dependencies
-frontend/node_modules/
+# Node dependencies (sin slash final: en worktrees puede ser un symlink
+# a otro checkout y el patrón con / no lo ignora)
+frontend/node_modules
 frontend/dist/
 
 # Runtime directories
