@@ -279,7 +279,7 @@ body.login-page {
   justify-content: center;
   padding: 2rem;
   font-family: var(--sans);
-  z-index: 2147483647;
+  z-index: 2147483646; /* below compat wall */
 }
 .js-required-card {
   max-width: 480px;

@@ -194,7 +194,7 @@ function showShortcutsModal(): void {
   modal.setAttribute('aria-labelledby', 'shortcuts-modal-title');
   modal.setAttribute('aria-hidden', 'false');
   Object.assign(modal.style, {
-    position: 'fixed', inset: '0', zIndex: '1200',
+    position: 'fixed', inset: '0', zIndex: 'var(--z-modal)',
     display: 'block', padding: '1.5rem',
   });
 
@@ -302,7 +302,7 @@ function addHelpIndicator(): void {
     border: '1px solid var(--ui-border, rgba(125,232,255,0.22))',
     borderRadius: '6px', fontSize: '0.85em',
     color: 'var(--ui-text, #f1f5f9)', cursor: 'pointer',
-    zIndex: '9997',
+    zIndex: 'var(--z-admin)',
   });
   indicator.addEventListener('click', showShortcutsModal);
   document.body.appendChild(indicator);

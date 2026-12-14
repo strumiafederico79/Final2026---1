@@ -341,7 +341,7 @@ function createHistoryPanel(): HTMLDivElement {
     border-left: 2px solid var(--ui-accent);
     border-radius: var(--radius, 8px);
     padding: 12px;
-    z-index: var(--z-modal, 1200);
+    z-index: var(--z-ai-panel, 1150);
     box-shadow: -4px 4px 12px rgba(0, 0, 0, 0.3);
     font-family: var(--sans);
     font-size: 0.85em;

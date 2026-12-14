@@ -628,18 +628,6 @@
   box-shadow: 0 4px 12px var(--ui-accent-ghost);
 }
 
-/* ── Toast container (notifications) ── */
-.toast-container {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: var(--z-toast, 1100);
-  pointer-events: none;
-}
-
 /* ── Limiter stage chip (mastering chain visualization) ── */
 .limiter {
   display: inline-flex;

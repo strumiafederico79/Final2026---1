@@ -6,7 +6,6 @@ import './../../css/base/reset.css';
 // pueda descartar sus definiciones :root (ver vite.config.ts).
 import './../../css/base/themes-professional.css';
 import './../../css/layout/layout-shell.css';
-import './../../css/layout/responsive.css';
 import './../../css/components/base.css';
 import './../../css/components/utilities.css';
 import './../../css/components/buttons.css';
@@ -28,6 +27,10 @@ import './../../css/components/toast.css';
 import './../../css/skin/themes-professional-skin.css';
 import './../../css/widgets/chain-family-tabs.css';
 import './../../css/widgets/pro-insert-rack.css';
+// responsive.css va ÚLTIMO entre los CSS eager: sus @media deben ganarle a
+// componentes y al skin a igual especificidad. Antes iba segundo y las
+// reglas mobile quedaban pisadas por todo lo posterior.
+import './../../css/layout/responsive.css';
 // pro-widgets-v2.css: lo importa premium-suite.ts (chunk lazy) — solo se usa
 // cuando la suite/widgets están cargados.
 

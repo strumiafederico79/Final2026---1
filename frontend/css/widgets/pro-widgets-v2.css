@@ -491,3 +491,13 @@
   letter-spacing: 0.06em;
   color: var(--ui-muted);
 }
+
+/* ── Anchos mínimos vs viewport chico (auditoría: altas #6) ── */
+@media (max-width: 599px) {
+  .reverb-widget__knob-box {
+    min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lw-widget__chart-col { min-width: 0; flex: 1 1 100%; }
+  .lw-widget__side { min-width: 0; flex: 1 1 100%; }
+}

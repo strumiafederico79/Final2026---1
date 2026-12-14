@@ -179,7 +179,7 @@
 }
 
 #aiPanel {
-  z-index: 90;
+  z-index: var(--z-ai-panel, 1150);
 }
 
 #auth-overlay {

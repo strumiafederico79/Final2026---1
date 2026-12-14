@@ -512,3 +512,37 @@
   }
 }
 
+/* ── Anchos mínimos vs viewport chico (auditoría: altas #6) ── */
+@media (max-width: 760px) {
+  .dsp-flow-track { min-width: 0; }
+  .pro-table-min { min-width: 0; }
+  .pro-table-head,
+  .pro-table-row {
+    grid-template-columns: 24px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+  .pro-table-row { font-size: var(--text-md); }
+  .pro-table-head > *,
+  .pro-table-row > * { min-width: 0; }
+}
+
+@media (max-width: 599px) {
+  .mxr-channel {
+    grid-template-columns: minmax(88px, 1fr) 56px 56px 44px;
+    gap: 6px;
+    padding: 8px;
+  }
+  .gonio-footer,
+  .sphere-footer { width: min(220px, 100%); }
+}
+
+@media (max-width: 360px) {
+  .mxr-channel {
+    grid-template-columns: minmax(72px, 1fr) 48px 48px 40px;
+    gap: 4px;
+    padding: 6px;
+  }
+  .goniometer-stage { width: min(220px, 100%); height: auto; aspect-ratio: 1; }
+  #lgmdmGoniometerCanvas { width: 100%; height: auto; }
+}
+

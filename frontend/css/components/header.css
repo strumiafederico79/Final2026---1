@@ -7,198 +7,198 @@
 
 /* ── App Header Container ── */
 .app-header, header {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  height: var(--lg-shell-header-h, 56px) !important;
-  min-height: var(--lg-shell-header-h, 56px) !important;
-  max-height: var(--lg-shell-header-h, 56px) !important;
-  padding: 0 16px !important;
-  gap: 16px !important;
-  box-sizing: border-box !important;
-  width: 100% !important;
-  flex-shrink: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--lg-shell-header-h, 56px);
+  min-height: var(--lg-shell-header-h, 56px);
+  max-height: var(--lg-shell-header-h, 56px);
+  padding: 0 16px;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  flex-shrink: 0;
   position: relative;
   z-index: 50;
 }
 
 /* ── 1. Left Zone: Brand Lockup ── */
 .header-left {
-  display: flex !important;
-  align-items: center !important;
-  flex: 0 0 auto !important;
-  gap: 12px !important;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 12px;
 }
 
 .brand-lockup {
-  display: flex !important;
-  align-items: center !important;
-  gap: 10px !important;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   user-select: none;
 }
 
 .logo-mark {
-  width: 32px !important;
-  height: 32px !important;
-  flex: 0 0 32px !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  border-radius: var(--radius-md, 8px) !important;
-  font-weight: 900 !important;
-  font-size: var(--text-base) !important;
-  letter-spacing: -0.02em !important;
-  line-height: 1 !important;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md, 8px);
+  font-weight: 900;
+  font-size: var(--text-base);
+  letter-spacing: -0.02em;
+  line-height: 1;
 }
 
 .brand-copy {
-  display: flex !important;
-  flex-direction: column !important;
-  justify-content: center !important;
-  line-height: 1.1 !important;
-  gap: 1px !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.1;
+  gap: 1px;
 }
 
 .brand-copy .logo {
-  font-family: var(--mono) !important;
-  font-size: var(--text-xl) !important;
-  font-weight: 900 !important;
-  letter-spacing: 0.08em !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  line-height: 1.1 !important;
+  font-family: var(--mono);
+  font-size: var(--text-xl);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  margin: 0;
+  padding: 0;
+  line-height: 1.1;
 }
 
 .brand-subtitle {
-  font-family: var(--mono) !important;
-  font-size: var(--text-2xs) !important;
-  letter-spacing: 0.16em !important;
-  font-weight: 700 !important;
-  text-transform: uppercase !important;
-  white-space: nowrap !important;
-  line-height: 1 !important;
-  margin: 0 !important;
-  padding: 0 !important;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.16em;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+  line-height: 1;
+  margin: 0;
+  padding: 0;
 }
 
 /* ── 2. Center Zone: Status Chip (Centered) ── */
 .header-center {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  flex: 1 1 auto !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
   pointer-events: none;
 }
 
 .system-chip {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 8px !important;
-  height: 28px !important;
-  padding: 0 14px !important;
-  border-radius: 20px !important;
-  box-sizing: border-box !important;
-  white-space: nowrap !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 20px;
+  box-sizing: border-box;
+  white-space: nowrap;
   pointer-events: auto;
 }
 
 .system-dot {
-  width: 7px !important;
-  height: 7px !important;
-  border-radius: 50% !important;
-  display: inline-block !important;
-  flex-shrink: 0 !important;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
 }
 
 /* ── 3. Right Zone: Action Tools & Auth ── */
 .header-right {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: flex-end !important;
-  flex: 0 0 auto !important;
-  gap: 8px !important;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
 /* Unified Button Geometry (34px) */
 .header-btn {
-  height: 34px !important;
-  min-height: 34px !important;
-  max-height: 34px !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  padding: 0 10px !important;
-  font-size: var(--text-sm) !important;
-  font-weight: 700 !important;
-  border-radius: var(--radius-md, 8px) !important;
-  gap: 6px !important;
-  box-sizing: border-box !important;
-  white-space: nowrap !important;
-  cursor: pointer !important;
-  line-height: 1 !important;
-  margin: 0 !important;
+  height: 34px;
+  min-height: 34px;
+  max-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  border-radius: var(--radius-md, 8px);
+  gap: 6px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  cursor: pointer;
+  line-height: 1;
+  margin: 0;
 }
 
 .header-btn--wide {
-  padding: 0 13px !important;
-  letter-spacing: 0.05em !important;
+  padding: 0 13px;
+  letter-spacing: 0.05em;
 }
 
 /* Square Icon Buttons */
 #historyToggleBtn,
 #theme-switcher-btn {
-  width: 34px !important;
-  min-width: 34px !important;
-  max-width: 34px !important;
-  padding: 0 !important;
-  font-size: var(--text-md) !important;
+  width: 34px;
+  min-width: 34px;
+  max-width: 34px;
+  padding: 0;
+  font-size: var(--text-md);
 }
 
 /* User & Session Bar */
 #auth-user-bar {
-  display: inline-flex !important;
-  align-items: center !important;
-  gap: 8px !important;
-  height: 34px !important;
-  min-height: 34px !important;
-  max-height: 34px !important;
-  padding: 0 4px 0 10px !important;
-  background: rgba(255, 255, 255, 0.03) !important;
-  border: 1px solid var(--ui-border) !important;
-  border-radius: var(--radius-md, 8px) !important;
-  box-sizing: border-box !important;
-  margin: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  min-height: 34px;
+  max-height: 34px;
+  padding: 0 4px 0 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md, 8px);
+  box-sizing: border-box;
+  margin: 0;
 }
 
 #auth-user-bar[hidden] {
-  display: none !important;
+  display: none;
 }
 
 .auth-user-name {
-  font-size: var(--text-sm) !important;
-  font-weight: 700 !important;
-  color: var(--ui-accent) !important;
-  max-width: 130px !important;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  line-height: 1 !important;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ui-accent);
+  max-width: 130px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1;
 }
 
 .auth-admin-btn,
 .auth-logout-btn {
-  height: 26px !important;
-  min-height: 26px !important;
-  max-height: 26px !important;
-  padding: 0 8px !important;
-  font-size: var(--text-sm) !important;
-  font-weight: 700 !important;
-  border-radius: var(--radius-sm, 4px) !important;
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  cursor: pointer !important;
-  line-height: 1 !important;
-  margin: 0 !important;
+  height: 26px;
+  min-height: 26px;
+  max-height: 26px;
+  padding: 0 8px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  border-radius: var(--radius-sm, 4px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  line-height: 1;
+  margin: 0;
 }

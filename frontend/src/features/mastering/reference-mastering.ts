@@ -1463,7 +1463,7 @@ function openMultiRefModal(): void {
 
   const modal = document.createElement('div');
   modal.id = 'multiRefModal';
-  modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;';
+  modal.style.cssText = 'position:fixed;inset:0;z-index:var(--z-modal,1200);background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;';
 
   const box = document.createElement('div');
   box.style.cssText = 'background:var(--ui-panel-bg,#1a1a2e);border-radius:12px;padding:24px;max-width:600px;width:90%;max-height:80vh;overflow-y:auto;border:1px solid var(--ui-border,#333);';
