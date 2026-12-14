@@ -245,3 +245,8 @@ backend/.env
 
 # Claude Code worktrees (checkouts anidados de este mismo repo)
 .claude/worktrees/
+
+# Generados por scripts/sync-public-css.mjs desde frontend/css/base/
+# (fuente única); predev/prebuild y start.sh los regeneran antes de servir.
+frontend/public/css/base/tokens.css
+frontend/public/css/base/themes.css

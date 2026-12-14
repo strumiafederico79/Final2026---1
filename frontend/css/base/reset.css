@@ -92,10 +92,7 @@ html {
 }
 
 @supports (padding: max(0px)) {
-  .lg-app-root {
-    padding-left: max(0px, env(safe-area-inset-left));
-    padding-right: max(0px, env(safe-area-inset-right));
-  }
+  
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -229,6 +229,9 @@ start_frontend() {
   if is_running "$FRONT_PID"; then say "Frontend ya estaba corriendo (PID $(cat "$FRONT_PID"))"; return; fi
   port_busy "$FRONTEND_PORT" && die "El puerto $FRONTEND_PORT ya está ocupado por otro proceso"
   cd "$FRONTEND"
+  # tokens/themes se sirven desde public/css/base/ (generados desde css/base/):
+  # sincronizar antes de vite, que los sirve verbatim vía <link>.
+  node scripts/sync-public-css.mjs || die "No se pudieron sincronizar tokens/themes a public/css/base"
   say "Arrancando frontend en 0.0.0.0:$FRONTEND_PORT"
   VITE_BACKEND_TARGET="http://127.0.0.1:$BACKEND_PORT" \
   setsid npx vite --host 0.0.0.0 --port "$FRONTEND_PORT" --strictPort \

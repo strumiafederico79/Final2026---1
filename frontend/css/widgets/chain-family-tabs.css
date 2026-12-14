@@ -7,8 +7,8 @@
 @layer sidebar {
   .chain-family-tabs {
     display: flex;
-    gap: 4px;
-    padding: 6px 8px;
+    gap: var(--space-1);
+    padding: 6px var(--space-2);
     margin-bottom: 10px;
     border-bottom: 1px solid var(--ui-border, rgba(125, 232, 255, 0.18));
     background: var(--ui-surface-ghost);
@@ -20,7 +20,7 @@
   .chain-family-tab {
     flex: 1 1 0;
     min-width: 0;
-    padding: 6px 8px;
+    padding: 6px var(--space-2);
     border: 1px solid var(--ui-border, rgba(125, 232, 255, 0.18));
     border-radius: var(--radius-sm);
     background: var(--ui-surface-2);
@@ -73,7 +73,7 @@
 
 /* Toggle button para activar/desactivar R2 (sticky en la sidebar) */
 .chain-r2-toggle {
-  margin: 6px 8px 10px;
+  margin: 6px var(--space-2) 10px;
   display: flex;
   align-items: center;
   gap: 6px;

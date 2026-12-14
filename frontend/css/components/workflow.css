@@ -416,13 +416,7 @@
       .params-preview .pp-actions button {
         flex: 1;
       }
-      /* ── Workflow chips ── */
-      .workflow-rail {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-2);
-        margin-bottom: 0;
-      }
+      
       .workflow-chip {
         padding: var(--space-2) var(--space-3);
         border: 1px solid var(--ui-border);
@@ -445,35 +439,7 @@
         border-color: color-mix(in srgb, var(--ui-warm-soft) 28%, transparent);
         background: color-mix(in srgb, var(--ui-warm-soft) 8%, transparent);
       }
-      /* ── Studio hero (sidebar) ── */
-      .studio-hero {
-        background: linear-gradient(135deg, color-mix(in srgb, var(--ui-warm) 12%, transparent), color-mix(in srgb, var(--ui-warm) 4%, transparent));
-        border: 1px solid color-mix(in srgb, var(--ui-warm) 20%, transparent);
-        border-radius: var(--radius);
-        padding: var(--space-3) 0.75rem;
-        margin-bottom: var(--space-2);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-3);
-      }
-      .studio-hero h2 {
-        font-size: var(--text-base);
-        margin-bottom: 0.18rem;
-      }
-      .studio-hero p {
-        font-size: var(--text-sm);
-        line-height: 1.4;
-        color: var(--ui-muted);
-      }
-      .studio-hero-badge {
-        padding: var(--space-1) var(--space-2);
-        border-radius: var(--radius-pill);
-        border: 1px solid rgba(255, 255, 255, 0.06);
-        background: rgba(7, 8, 14, 0.28);
-        font-family: var(--mono);
-        font-size: var(--text-sm);
-        letter-spacing: 0.08em;
-        color: var(--ui-warn);
-        white-space: nowrap;
-      }
+      
+      
+      
+      

@@ -13,8 +13,8 @@
   height: var(--lg-shell-header-h, 56px);
   min-height: var(--lg-shell-header-h, 56px);
   max-height: var(--lg-shell-header-h, 56px);
-  padding: 0 16px;
-  gap: 16px;
+  padding: 0 var(--space-4);
+  gap: var(--space-4);
   box-sizing: border-box;
   width: 100%;
   flex-shrink: 0;
@@ -27,7 +27,7 @@
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .brand-lockup {
@@ -94,7 +94,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   height: 28px;
   padding: 0 14px;
   border-radius: 20px;
@@ -117,7 +117,7 @@
   align-items: center;
   justify-content: flex-end;
   flex: 0 0 auto;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 /* Unified Button Geometry (34px) */
@@ -159,11 +159,11 @@
 #auth-user-bar {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   height: 34px;
   min-height: 34px;
   max-height: 34px;
-  padding: 0 4px 0 10px;
+  padding: 0 var(--space-1) 0 10px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md, 8px);
@@ -191,7 +191,7 @@
   height: 26px;
   min-height: 26px;
   max-height: 26px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   font-size: var(--text-sm);
   font-weight: 700;
   border-radius: var(--radius-sm, 4px);

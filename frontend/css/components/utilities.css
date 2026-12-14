@@ -129,7 +129,7 @@
       .skeleton-loader {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: var(--space-2);
         padding: var(--space-4);
       }
       .skeleton-line {
@@ -584,7 +584,7 @@
         border: 1px solid var(--ui-border);
         border-radius: var(--radius-md);
         color: var(--ui-text);
-        padding: 6px 12px;
+        padding: 6px var(--space-3);
         text-align: center;
         font-size: var(--text-xs);
         font-weight: 600;
@@ -637,7 +637,7 @@
       .delta {
         font-size: var(--text-sm);
         margin-left: 5px;
-        padding: 1px 4px;
+        padding: 1px var(--space-1);
         border-radius: 2px;
       }
       .delta.up {

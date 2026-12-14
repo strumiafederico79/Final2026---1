@@ -27,17 +27,23 @@
      • `--ui-glow` y `--ui-accent-3` fueron eliminados de la documentación
         (no se usan en código activo).
 
-   Themes soportados:
-     • 6 STUDIO themes (data-theme + .theme-*): neon-studio, carbon-forge,
-        aurora-wave, obsidian-gold, violet-circuit, arctic-platinum
-     • 4 LEGACY utility themes: dark, light, high-contrast, oled-black
-        (mantienen nombres por compatibilidad con index.html y theme switcher)
+   Themes soportados (definidos en este archivo):
+     • light y dark (data-theme="light" | "dark") — único switch válido
+       en src/features/theme/switcher.ts.
+     • `:root` (abajo) es la paleta por defecto antes de que el switcher
+       aplique data-theme; NO es un tema elegible (tercera paleta solo
+       mientras no hay data-theme).
+     Los antiguos temas studio/legacy (neon-studio, aurora-wave,
+     high-contrast, oled-black, etc.) ya no se definen acá: no deben
+     documentarse como soportados.
 
-   Carga:
-     index.html → tokens.css → reset → themes.css → themes-professional.css
-       → layout-shell → studio → studio-pro → lgmdm-studio → styles → lgmdm → chain-family-tabs
-       → pro-widgets-v2 → pro-insert-rack → responsive → compat-wall
-       → themes-professional-skin.css (LOADED LAST, applies visual skin)
+   Carga (orden real en src/entrypoints/index.ts):
+     index.html → tokens.css/themes.css (por <link> desde public/css/base/,
+       generados por scripts/sync-public-css.mjs)
+       → reset → themes-professional → layout-shell → componentes
+       → skin/themes-professional-skin → widgets (chain-family-tabs,
+       pro-insert-rack) → responsive (ÚLTIMO eager: sus @media ganan)
+       → pro-widgets-v2 (lazy, desde premium-suite.ts)
    ════════════════════════════════════════════════════════════════════════ */
 
 :root {
