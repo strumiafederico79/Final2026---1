@@ -68,9 +68,12 @@ function normalizeSeries(series: FftSeriesInput[]): FftSeriesNorm[] {
   return series.map((s) => {
     const data = (s && typeof s === 'object' ? s.data : undefined) as
       { magnitudes_db?: unknown; frequencies_hz?: unknown } | null | undefined;
+    const rawColor = s && typeof s.color === 'string' ? s.color : '';
+    // El color termina en style="color:…" del HTML de la leyenda: solo formatos cerrados.
+    const color = /^(#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9-]+\)|rgba?\([\d\s.,%]+\)|[a-zA-Z]+)$/.test(rawColor) ? rawColor : undefined;
     return {
       label: s && typeof s.label === 'string' ? s.label : '',
-      color: s && typeof s.color === 'string' ? s.color : undefined,
+      color,
       freqs: toNumArray(data?.frequencies_hz),
       mags: toNumArray(data?.magnitudes_db),
     };

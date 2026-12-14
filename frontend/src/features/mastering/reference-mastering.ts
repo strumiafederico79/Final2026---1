@@ -430,10 +430,14 @@ async function submitReferenceMasterJob(): Promise<void> {
 
   function updateMetrics(m: Record<string, unknown>): void {
     const set = (id: string, v: string): void => { const el = byId(id); if (el) el.textContent = v; };
-    set('rp-lufs', m.lufs_momentary != null ? (m.lufs_momentary as number).toFixed(1) + ' LUFS' : '--');
-    set('rp-peak', m.peak_db != null ? (m.peak_db as number).toFixed(1) + ' dBFS' : '--');
-    set('rp-rms', m.rms_db != null ? (m.rms_db as number).toFixed(1) + ' dB' : '--');
-    set('rp-corr', m.stereo_correlation != null ? (m.stereo_correlation as number).toFixed(2) : '--');
+    const lufsN = _numOrNull(m.lufs_momentary);
+    const peakN = _numOrNull(m.peak_db);
+    const rmsN = _numOrNull(m.rms_db);
+    const corrN = _numOrNull(m.stereo_correlation);
+    set('rp-lufs', lufsN !== null ? lufsN.toFixed(1) + ' LUFS' : '--');
+    set('rp-peak', peakN !== null ? peakN.toFixed(1) + ' dBFS' : '--');
+    set('rp-rms', rmsN !== null ? rmsN.toFixed(1) + ' dB' : '--');
+    set('rp-corr', corrN !== null ? corrN.toFixed(2) : '--');
   }
 
   function initAudioCtx(): AudioContext | null {
@@ -1033,24 +1037,40 @@ function startReferencePolling(jobId: string): void {
 
 // ── Render del match con referencia ──────────────────────────────────
 
+// Coerción numérica defensiva (3.5): los valores llegan de JSON del backend
+// y se interpolan en innerHTML o se les llama .toFixed(). No-finito, no
+// numérico o vacío ⇒ null / '--', nunca el string crudo del payload.
+function _numOrNull(v: unknown): number | null {
+  if (v == null || (typeof v === 'string' && v.trim() === '')) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function _numText(v: unknown): string {
+  const n = _numOrNull(v);
+  return n === null ? '--' : String(n);
+}
+
 function _matchBarRow(label: string, ownVal: number | null | undefined, refVal: number | null | undefined, unit: string, closeThresholdAbs: number, fmt?: (v: number) => string): string {
   const fmtFn = fmt || ((v: number) => v.toString());
-  if (ownVal == null || refVal == null) return '';
-  const diff = Math.abs(ownVal - refVal);
+  const ownN = _numOrNull(ownVal);
+  const refN = _numOrNull(refVal);
+  if (ownN === null || refN === null) return '';
+  const diff = Math.abs(ownN - refN);
   const ok = diff <= closeThresholdAbs;
-  const lo = Math.min(ownVal, refVal, 0) - Math.abs(refVal || 1) * 0.15;
-  const hi = Math.max(ownVal, refVal, 0) + Math.abs(refVal || 1) * 0.15;
+  const lo = Math.min(ownN, refN, 0) - Math.abs(refN || 1) * 0.15;
+  const hi = Math.max(ownN, refN, 0) + Math.abs(refN || 1) * 0.15;
   const range = hi - lo || 1;
-  const ownPct = Math.max(0, Math.min(100, ((ownVal - lo) / range) * 100));
-  const refPct = Math.max(0, Math.min(100, ((refVal - lo) / range) * 100));
+  const ownPct = Math.max(0, Math.min(100, ((ownN - lo) / range) * 100));
+  const refPct = Math.max(0, Math.min(100, ((refN - lo) / range) * 100));
   return `
   <div class="match-bar-row">
     <div class="match-bar-label">${ok ? '✓' : '⚠'} ${label}</div>
     <div class="match-bar-track">
-      <div class="match-bar-marker match-bar-ref" style="left:${refPct}%" title="Referencia: ${fmtFn(refVal)}${unit}"></div>
+      <div class="match-bar-marker match-bar-ref" style="left:${refPct}%" title="Referencia: ${fmtFn(refN)}${unit}"></div>
       <div class="match-bar-fill" style="width:${ownPct}%"></div>
     </div>
-    <div class="match-bar-values">${fmtFn(ownVal)}${unit} <span class="lgjs-s-7bdef099">vs ref ${fmtFn(refVal)}${unit}</span></div>
+    <div class="match-bar-values">${fmtFn(ownN)}${unit} <span class="lgjs-s-7bdef099">vs ref ${fmtFn(refN)}${unit}</span></div>
   </div>`;
 }
 
@@ -1075,8 +1095,8 @@ function renderReferenceAnalysisPanel(refAnalysis: Record<string, unknown> | und
   const esc = lg().ui?.escapeHtml || escapeHtmlCore;
 
   const specBarsHtml = SPEC_BANDS.map((b) => {
-    const rv = spec[b.key] ?? null;
-    const sv = ownSpec[b.key] ?? null;
+    const rv = _numOrNull(spec[b.key]);
+    const sv = _numOrNull(ownSpec[b.key]);
     if (rv === null) return '';
     const refPct = Math.max(4, ((rv - minRef) / range) * 100);
     const srcPct = sv !== null ? Math.max(4, ((sv - minRef) / range) * 100) : null;
@@ -1103,21 +1123,23 @@ function renderReferenceAnalysisPanel(refAnalysis: Record<string, unknown> | und
     { label: 'LUFS', ownVal: ownAnalysis?.lufs, refVal: refAnalysis.lufs, unit: ' LUFS', fmt: (v: number) => v.toFixed(1) },
   ];
   const dynRows = dynMetrics.map((m) => {
-    if (m.refVal == null) return '';
-    const diff = m.ownVal != null ? ((m.refVal as number) - (m.ownVal as number)) : null;
+    const refN = _numOrNull(m.refVal);
+    if (refN === null) return '';
+    const ownN = _numOrNull(m.ownVal);
+    const diff = ownN !== null ? refN - ownN : null;
     const dc = diff === null ? '' : Math.abs(diff) < 1 ? 'var(--ui-good)' : Math.abs(diff) < 3 ? 'var(--ui-warn)' : 'var(--ui-danger)';
     return `<div class="lgjs-s-8f2ca087">
       <span class="lgjs-s-57f9e31d">${m.label}</span>
-      <span><span class="lgjs-s-8b7bf11b">${m.ownVal != null ? m.fmt(m.ownVal as number) + m.unit : '--'}</span>
+      <span><span class="lgjs-s-8b7bf11b">${ownN !== null ? m.fmt(ownN) + m.unit : '--'}</span>
       <span class="lgjs-s-2a8d43fd">→</span>
-      <span class="lgjs-s-b04dd70a">${m.fmt(m.refVal as number)}${m.unit}</span>
+      <span class="lgjs-s-b04dd70a">${m.fmt(refN)}${m.unit}</span>
       ${diff !== null ? `<span style="color:${dc};margin-left:.35rem;font-family:var(--mono)">(${diff >= 0 ? '+' : ''}${diff.toFixed(1)})</span>` : ''}
       </span>
     </div>`;
   }).join('');
 
-  const ownCorr = ownAnalysis?.stereo_correlation as number | undefined ?? null;
-  const refCorr = refAnalysis.stereo_correlation as number | undefined ?? null;
+  const ownCorr = _numOrNull(ownAnalysis?.stereo_correlation);
+  const refCorr = _numOrNull(refAnalysis.stereo_correlation);
   const stereoRow = (ownCorr !== null && refCorr !== null)
     ? `<div class="lgjs-s-f6b7e75c">
         <span class="lgjs-s-57f9e31d">Correlación estéreo</span>
@@ -1128,9 +1150,9 @@ function renderReferenceAnalysisPanel(refAnalysis: Record<string, unknown> | und
 
   const bg = (rm?.band_gains_applied as Record<string, number>) || {};
   const BAND_LABELS: Record<string, string> = { sub: 'Sub', bass: 'Graves', low_mid: 'Low-Mid', mid: 'Medios', high_mid: 'High-Mid', presence: 'Presencia', air: 'Aire' };
-  const bgApplied = Object.entries(bg).filter(([, v]) => Math.abs(v) >= 0.1);
+  const bgApplied = Object.entries(bg).filter(([, v]) => { const n = _numOrNull(v); return n !== null && Math.abs(n) >= 0.1; });
   const bgHtml = bgApplied.length
-    ? `<div class="lgjs-s-432d224b">Ajustes manuales aplicados: ${bgApplied.map(([k, v]) => `<span style="color:${v > 0 ? 'var(--ui-good)' : 'var(--ui-danger)'}"><b>${BAND_LABELS[k] || k}</b> ${v > 0 ? '+' : ''}${v.toFixed(1)} dB</span>`).join(' · ')}</div>`
+    ? `<div class="lgjs-s-432d224b">Ajustes manuales aplicados: ${bgApplied.map(([k, v]) => { const n = _numOrNull(v) as number; return `<span style="color:${n > 0 ? 'var(--ui-good)' : 'var(--ui-danger)'}"><b>${esc(BAND_LABELS[k] || k)}</b> ${n > 0 ? '+' : ''}${n.toFixed(1)} dB</span>`; }).join(' · ')}</div>`
     : '';
 
   const msEqCurveMid = rm?.eq_curve_mid_db as Array<{ freq_hz: number; gain_db: number }> | undefined;
@@ -1233,16 +1255,16 @@ function renderReferenceMatch(rm: Record<string, unknown>, refAnalysis: Record<s
     const label = name === 'low' ? 'Graves' : name === 'mid' ? 'Medios' : 'Agudos';
     if (b.own_crest_db == null) {
       const text = b.applied
-        ? `comprimida (gap ${b.gap_db} dB, ratio ${b.ratio}:1)`
-        : `sin cambios (gap ${b.gap_db} dB)`;
+        ? `comprimida (gap ${_numText(b.gap_db)} dB, ratio ${_numText(b.ratio)}:1)`
+        : `sin cambios (gap ${_numText(b.gap_db)} dB)`;
       return `<div class="ref-match-step">${label}: <b>${esc(text)}</b></div>`;
     }
     return _matchBarRow(`${label} (crest factor)`, b.own_crest_db, b.ref_crest_db, ' dB', 1.5, (v: number) => v.toFixed(1));
   }).join('');
 
   const stereoRows = ['low', 'mid', 'high'].map((name) => {
-    const k = stereoBands[name];
-    if (k === undefined) return '';
+    const k = _numOrNull(stereoBands[name]);
+    if (k === null) return '';
     const label = name === 'low' ? 'Graves' : name === 'mid' ? 'Medios' : 'Agudos';
     const pctBar = Math.max(0, Math.min(100, ((k - 0.5) / 1.0) * 100));
     const ok = Math.abs(k - 1.0) < 0.35;
@@ -1258,13 +1280,13 @@ function renderReferenceMatch(rm: Record<string, unknown>, refAnalysis: Record<s
   }).join('');
 
   const lraText = lra.applied
-    ? `LRA ${lra.own_lra} → acercado a ${lra.ref_lra} LU (ratio ${lra.ratio}:1)`
-    : `LRA propio: ${lra.own_lra ?? '--'} LU · referencia: ${lra.ref_lra ?? '--'} LU`;
+    ? `LRA ${_numText(lra.own_lra)} → acercado a ${_numText(lra.ref_lra)} LU (ratio ${_numText(lra.ratio)}:1)`
+    : `LRA propio: ${_numText(lra.own_lra)} LU · referencia: ${_numText(lra.ref_lra)} LU`;
 
   const loudnessBar = _matchBarRow('Loudness (LUFS)', ownAnalysis?.lufs as number, refAnalysis?.lufs as number, ' LUFS', 0.5, (v: number) => v.toFixed(1));
   const loudnessMatch = (rm.loudness_match as { adaptive?: boolean; source?: { perceived_lufs?: number; presence_correction_db?: number }; reference?: { perceived_lufs?: number; presence_correction_db?: number } }) || {};
   const adaptiveLoudnessHtml = loudnessMatch.adaptive
-    ? `<div class="lgjs-s-3717df59">👂 LUFS perceptual: propio <b>${esc(loudnessMatch.source?.perceived_lufs ?? '--')}</b> · ref <b>${esc(loudnessMatch.reference?.perceived_lufs ?? '--')}</b> · corrección 3–6 kHz <b>${esc(loudnessMatch.source?.presence_correction_db ?? '--')} / ${esc(loudnessMatch.reference?.presence_correction_db ?? '--')} dB</b></div>`
+    ? `<div class="lgjs-s-3717df59">👂 LUFS perceptual: propio <b>${esc(_numText(loudnessMatch.source?.perceived_lufs))}</b> · ref <b>${esc(_numText(loudnessMatch.reference?.perceived_lufs))}</b> · corrección 3–6 kHz <b>${esc(_numText(loudnessMatch.source?.presence_correction_db))} / ${esc(_numText(loudnessMatch.reference?.presence_correction_db))} dB</b></div>`
     : '';
 
   const tipsHtml = (report.tips || []).map((t) => `<li>${esc(t)}</li>`).join('');
