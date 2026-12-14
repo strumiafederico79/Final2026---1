@@ -28,15 +28,21 @@ html, body {
 
 body {
   min-height: 100dvh;
-  /* overflow interno manejado por .app-container y .sidebar
-     (overflow-y: auto en cada uno). Solo bloqueamos scroll horizontal
-     accidental en body para no romper el grid de 100vw. */
-  overflow-x: hidden;
+  /* El body nunca scrollea: el único scroll es interno, manejado por
+     .app-container, .main-container y .sidebar (overflow-y: auto en
+     cada uno). Sin esto, un desborde sub-píxel del shell de 100dvh
+     mostraba una segunda scrollbar. En <=959px el media query de
+     este archivo restaura overflow: auto para el layout apilado. */
+  overflow: hidden;
 }
 
 .app-container {
   height: 100dvh;
   min-height: 0;
+  /* Fallback WebKit (Safari móvil): que el shell llene el alto
+     disponible pese a las barras del navegador. En otros motores
+     la declaración es inválida y queda min-height: 0. */
+  min-height: -webkit-fill-available;
   display: flex;
   flex-direction: column;
   overflow: hidden;
