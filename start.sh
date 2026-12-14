@@ -30,6 +30,10 @@
 #  copia bajo /root/* se levanta con BACKEND_PORT=8001 o superior
 #  (/root/master/Final2026---=8001, /root/Final2026---=8002,
 #  /root/lgmdm-studio=8003).
+#  Igual el frontend: el 5173 es exclusivo de /root/edit/*; el resto de
+#  copias bajo /root/* usa FRONTEND_PORT=5174 o superior, emparejado
+#  (/root/master/Final2026---=5174, /root/Final2026---=5175,
+#  /root/lgmdm-studio=5176).
 # ============================================================================
 set -Eeuo pipefail
 
