@@ -821,14 +821,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         : (slot === 'A' ? 'original' : 'master');
 
       if (typeof LGMDM?.ab?.setMode === 'function') {
-        try { LGMDM.ab.setMode(targetMode); } catch (_) {}
+        try { LGMDM.ab.setMode(targetMode); } catch (_) { /* ignore — teardown/best-effort */ }
       }
       if (typeof LGMDM?.console?.setAB === 'function') {
-        try { LGMDM.console.setAB(targetMode); } catch (_) {}
+        try { LGMDM.console.setAB(targetMode); } catch (_) { /* ignore — teardown/best-effort */ }
       }
 
       try {
-        const audio = document.querySelector('#previewAudioWrap audio, #mxrServerPreviewAudio') || LG.previewController?.getAudio?.();
+        const audio = document.querySelector<HTMLAudioElement>('#previewAudioWrap audio, #mxrServerPreviewAudio') || LG.previewController?.getAudio?.();
         if (audio && audio.paused) {
           audio.play().catch(() => {});
         }
@@ -840,7 +840,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         if (consolePlayBtn && consolePlayBtn.textContent.includes('▶')) {
           consolePlayBtn.click();
         }
-      } catch (_) {}
+      } catch (_) { /* ignore — teardown/best-effort */ }
     };
 
     const updateStats = () => {
@@ -1818,7 +1818,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     }
     if (!res.ok) {
       let errText = '';
-      try { errText = await res.text(); } catch (_) {}
+      try { errText = await res.text(); } catch (_) { /* ignore — teardown/best-effort */ }
       throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
     }
     return res;
@@ -2172,7 +2172,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         const res = await apiPostDsp('/stems/separate', fd);
         if (!res.ok) {
           let detail = `HTTP ${res.status}`;
-          try { const text = await res.text(); if (text) detail += `: ${text}`; } catch (_) {}
+          try { const text = await res.text(); if (text) detail += `: ${text}`; } catch (_) { /* ignore — teardown/best-effort */ }
           if (status) status.textContent = `❌ Error: ${detail}`;
           if (btn) btn.disabled = false;
           return;
@@ -2295,12 +2295,12 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   }
 
   function teardownProFeatures() {
-    _proObjectUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch (_) {} });
+    _proObjectUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch (_) { /* ignore — teardown/best-effort */ } });
     _proObjectUrls.clear();
-    _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) {} });
+    _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) { /* ignore — teardown/best-effort */ } });
     _proIntervals.clear();
     if (_analysisUpdatedHandler) {
-      try { window.removeEventListener('analysis-updated', _analysisUpdatedHandler); } catch (_) {}
+      try { window.removeEventListener('analysis-updated', _analysisUpdatedHandler); } catch (_) { /* ignore — teardown/best-effort */ }
       _analysisUpdatedHandler = null;
     }
     LGMDM.proFeatures?.audioTap?.teardown();
@@ -2405,8 +2405,8 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   function _cancelPendingCanvas(tabId: string) {
     const entry = _proPendingCanvas.get(tabId);
     if (!entry) return;
-    try { entry.observer && entry.observer.disconnect(); } catch (_) {}
-    try { clearTimeout(entry.timeoutId); } catch (_) {}
+    try { entry.observer && entry.observer.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ }
+    try { clearTimeout(entry.timeoutId); } catch (_) { /* ignore — teardown/best-effort */ }
     _proPendingCanvas.delete(tabId);
   }
 
@@ -3098,14 +3098,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     // Revoke previous object URL de una llamada anterior a setupABCompare para
     // evitar leaks al regenerar la comparación A/B sobre el mismo bloque.
     if (abArea && abArea._origUrl) {
-      try { URL.revokeObjectURL(abArea._origUrl); } catch (_) {}
+      try { URL.revokeObjectURL(abArea._origUrl); } catch (_) { /* ignore — teardown/best-effort */ }
       abArea._origUrl = null;
     }
 
     let origUrl: string | null = null;
     try {
       if (originalFile instanceof Blob) origUrl = _trackObjectUrl(URL.createObjectURL(originalFile));
-    } catch (_) {}
+    } catch (_) { /* ignore — teardown/best-effort */ }
 
     const setActive = (slot: 'orig' | 'proc') => {
       if (slot === 'orig') {
@@ -3131,14 +3131,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
             if (Number.isFinite(savedTime) && savedTime > 0 && savedTime < (player.duration || Infinity)) {
               player.currentTime = savedTime;
             }
-          } catch (_) {}
+          } catch (_) { /* ignore — teardown/best-effort */ }
           if (wasPlaying) {
             const p = player.play();
             if (p && typeof p.catch === 'function') p.catch(() => {});
           }
         };
         player.addEventListener('loadedmetadata', onReady);
-      } catch (_) {}
+      } catch (_) { /* ignore — teardown/best-effort */ }
       setActive(slot);
     };
 
@@ -3147,7 +3147,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       try {
         player.src = processedUrl;
         player.load();
-      } catch (_) {}
+      } catch (_) { /* ignore — teardown/best-effort */ }
       setActive('proc');
     }
 

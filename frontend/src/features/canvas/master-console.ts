@@ -138,7 +138,7 @@ interface ConsoleState {
     byId('consoleABMaster')?.classList.toggle('active', mode === 'master');
     byId('consoleABOriginal')?.classList.toggle('active', mode === 'original');
     if (typeof LGMDM.ab?.setMode === 'function') {
-      try { LGMDM.ab.setMode(mode); return; } catch (_) {}
+      try { LGMDM.ab.setMode(mode); return; } catch (_) { /* ignore — teardown/best-effort */ }
     }
     const audio = getPreviewAudio();
     if (audio) audio.dataset.abMode = mode;
@@ -152,7 +152,7 @@ interface ConsoleState {
 
   function stopAllPlayback() {
     document.querySelectorAll('#previewAudioWrap audio, #mxrServerPreviewAudio').forEach((a) => {
-      try { (a as HTMLAudioElement).pause(); (a as HTMLAudioElement).currentTime = 0; } catch (_) {}
+      try { (a as HTMLAudioElement).pause(); (a as HTMLAudioElement).currentTime = 0; } catch (_) { /* ignore — teardown/best-effort */ }
     });
     LGMDM.previewController?.stop?.();
     // FIX C2: mixer.stopPreview doesn't exist (it's on mixerEngine or mixer.functions).
@@ -438,7 +438,7 @@ interface ConsoleState {
     const fMin = Math.log10(20), fMax = Math.log10(20000);
     for (let i = 0; i < N; i++) freqs[i] = Math.pow(10, fMin + (fMax - fMin) * i / (N - 1));
     let params: Record<string, unknown> = {};
-    try { params = (LGMDM.params?.collect?.() || {}); } catch (_) {}
+    try { params = (LGMDM.params?.collect?.() || {}); } catch (_) { /* ignore — teardown/best-effort */ }
     const audio = state.audio || document.querySelector<HTMLAudioElement>('#previewAudioWrap audio');
     const sr = audio ? Number((audio as { sampleRate?: unknown }).sampleRate) : NaN;
     const fs = Number.isFinite(sr) && sr > 0 ? sr : 48000;
@@ -626,8 +626,9 @@ interface ConsoleState {
 
         function scheduleConsolePreview(){
     if (state.applying) return;
-    clearTimeout(LGMDM.masterConsole.previewTimer);
-    LGMDM.masterConsole.previewTimer = setTimeout(() => {
+    const mc = LGMDM.masterConsole;
+    if (mc?.previewTimer) clearTimeout(mc.previewTimer);
+    if (mc) mc.previewTimer = setTimeout(() => {
       LGMDM?.previewController?.request?.();
     }, 350);
   }
@@ -798,8 +799,8 @@ interface ConsoleState {
     if(state.raf){ cancelAnimationFrame(state.raf); state.raf=0; }
     // FIX A5: limpiar previewTimer (línea 572) que antes no se cancelaba en
     // teardown → podía disparar previewController.request() post-teardown.
-    if(LGMDM.masterConsole.previewTimer){ clearTimeout(LGMDM.masterConsole.previewTimer); LGMDM.masterConsole.previewTimer=null; }
-    if(state._windowListeners){ try { state._windowListeners.abort(); } catch (_) {} state._windowListeners=null; }
+    const mc = LGMDM.masterConsole; if(mc?.previewTimer){ clearTimeout(mc.previewTimer); mc.previewTimer=null; }
+    if(state._windowListeners){ try { state._windowListeners.abort(); } catch (_) { /* ignore — teardown/best-effort */ } state._windowListeners=null; }
     if(state._fileNameObserver){ state._fileNameObserver.disconnect(); state._fileNameObserver=null; }
     if(state._waveformCleanup){ state._waveformCleanup(); state._waveformCleanup=null; }
     if(state._waterfallCleanup){ state._waterfallCleanup(); state._waterfallCleanup=null; }
@@ -831,7 +832,7 @@ interface ConsoleState {
 
   function teardownAll() {
     teardown();
-    try { audioTap.teardown(); } catch (_) {}
+    try { audioTap.teardown(); } catch (_) { /* ignore — teardown/best-effort */ }
     (LGMDM.masterConsole as Record<string, unknown>).consoleWired = false;
   }
   window.addEventListener('beforeunload', teardownAll, { once: true });

@@ -420,13 +420,13 @@ function _abCurrentPosition(): number {
 function _abStop(): void {
   const wasPlaying = _abPlaying;
   if (_abNode) {
-    try { _abNode.stop(); } catch(e) {}
+    try { _abNode.stop(); } catch (e) { /* ignore — teardown */ }
     _abNode.disconnect();
     _abNode = null;
   }
   _abPlaying = false;
   if (wasPlaying) {
-    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) {}
+    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) { /* ignore — teardown/best-effort */ }
   }
 }
 
@@ -447,12 +447,12 @@ function _abPlay(buf: AudioBuffer, offset: number): void {
   _abNode.start(0, _abOffset);
   _abStartTime = ctx.currentTime;
   _abPlaying = true;
-  try { window.dispatchEvent(new CustomEvent('lgmdm:playback-started', { detail: { source: 'ab-player' } })); } catch (_) {}
+  try { window.dispatchEvent(new CustomEvent('lgmdm:playback-started', { detail: { source: 'ab-player' } })); } catch (_) { /* ignore — teardown/best-effort */ }
   _abNode.onended = () => {
     _abPlaying = false;
     _abOffset = 0;
-    if (_abNode) { try { _abNode.disconnect(); } catch (_) {} _abNode = null; }
-    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) {}
+    if (_abNode) { try { _abNode.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ } _abNode = null; }
+    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) { /* ignore — teardown/best-effort */ }
     _updateABUI();
   };
 }
@@ -752,13 +752,13 @@ LGMDM.visualizers = Object.assign(LGMDM.visualizers || {}, { renderFFT, renderAn
 
 // FIX: teardown — cancel RAF, UI timer, fade timer, disconnect gain, abort node.
 function teardownAB() {
-  try { _abStop(); } catch (_) {}
+  try { _abStop(); } catch (_) { /* ignore — teardown/best-effort */ }
   if (_abRafId) { cancelAnimationFrame(_abRafId); _abRafId = null; }
   // FIX A7: cancelar el timer del crossfade para evitar playback post-teardown.
   if (_abFadeTimer) { clearTimeout(_abFadeTimer); _abFadeTimer = null; }
   if (_abUiTimer) { clearInterval(_abUiTimer); _abUiTimer = null; }
-  if (_abGain) { try { _abGain.disconnect(); } catch (_) {} _abGain = null; }
-  if (_abNode) { try { _abNode.stop(); _abNode.disconnect(); } catch (_) {} _abNode = null; }
+  if (_abGain) { try { _abGain.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ } _abGain = null; }
+  if (_abNode) { try { _abNode.stop(); _abNode.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ } _abNode = null; }
 }
 const abApi2 = (LGMDM.ab ??= {});
 abApi2.teardown = teardownAB;

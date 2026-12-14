@@ -11,7 +11,7 @@ import { ensureCadenaFragment } from '../workspace/cadena-fragment';
 export type ChainFamily = 'input' | 'eq' | 'dynamics' | 'stereo' | 'output';
 
 /** Public surface exposed on `window.LGMDM.chainFamilyTabs`. */
-export interface ChainFamilyTabs {
+export type ChainFamilyTabs = {
   /** Build the tab strip and R2 toggle. Idempotent. */
   build: () => void;
   /** Remove everything `build` created and abort all listeners. */
@@ -24,7 +24,7 @@ export interface ChainFamilyTabs {
   setR2: (active: boolean) => void;
   /** Whether R2 (2-column view) is currently active. */
   isR2Active: () => boolean;
-}
+};
 
 // ── Config ────────────────────────────────────────────────────
 

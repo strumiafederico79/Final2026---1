@@ -7,9 +7,12 @@
 //
 //  - Los slices que montan los módulos core (api, ui, dom, utils, metrics,
 //    state, formatters) tienen tipo concreto y compartido acá.
-//  - El índice `[key: string]: any` queda como vía legacy para los slices
-//    todavía sin declarar (ai, mixer*, console, …): a medida que un slice
-//    se tipa en serio, se declara arriba y sale del índice.
+//  - Todos los slices montados por features están declarados acá con su
+//    forma de uso real (ai, analysis, console/masterConsole, mixerEngine,
+//    params, mastering, reference, previewController, …); ya no queda un
+//    índice `[key: string]: any` de escape en el namespace raíz. Los
+//    índices `[key: string]: unknown` internos de cada slice absorben las
+//    extensiones dinámicas de los módulos que cuelgan props extra.
 //  - `state` se intersecta con `Record<string, any>` porque el estado
 //    público acumula props dinámicas por módulo (abSnapshotA, etc.) que
 //    `PublicState` no declara; las props declaradas conservan su tipo.
@@ -146,9 +149,109 @@ export interface LgmdmFormattersSlice {
   prefillTrackNameFromFile: () => void;
 }
 
+/** Slice `ai` (features/ai/assistant): contexto del análisis para sugerencias. */
+export interface LgmdmAiSlice {
+  setContext?: (data: Record<string, unknown> | null) => void;
+}
+
+/** Slice `analysis` (features/analysis/view + features/ai/assistant). */
+export interface LgmdmAnalysisSlice {
+  request?(opts?: { clear?: boolean }): Promise<unknown>;
+  redraw?: () => void;
+  teardown?: () => void;
+}
+
+/** Slice `console`/`masterConsole` (features/canvas/master-console; mismo objeto). */
+export interface LgmdmMasterConsoleSlice {
+  getChainOverrides?: () => { comp_bypass: boolean; stereo_bypass: boolean; limiter_bypass: boolean };
+  isPlaying?: () => boolean;
+  setAB?: (mode: 'master' | 'original') => void;
+  toggleAB?: () => void;
+  schedulePreview?: () => void;
+  stopAllPlayback?: () => void;
+  syncChainMeters?: (metrics: Record<string, unknown> | null) => void;
+  setStageBypass?(stage: string, bypass: boolean): void;
+  teardown?: () => void;
+  previewTimer?: ReturnType<typeof setTimeout> | null;
+  consoleWired?: boolean;
+  state?: { playing?: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+/** Slice `params` (features/canvas/params-builder): colector y preview de parámetros. */
+export interface LgmdmParamsSlice {
+  collect?: () => Record<string, string | boolean | number | undefined>;
+  build?: () => URLSearchParams;
+  apply?: (params: Record<string, unknown>) => number;
+  renderPreview?(paramsObj: Record<string, unknown>, opts?: {
+    onConfirm?: () => void;
+    onCancel?: () => void;
+    confirmLabel?: string;
+    readOnly?: boolean;
+    title?: string;
+  }): void;
+  [key: string]: unknown;
+}
+
+/** Slice `mastering` (features/workspace/mastering-actions): submit sincrónico/async. */
+export interface LgmdmMasteringSlice {
+  submitJob?(...args: unknown[]): unknown;
+  submitSync?(...args: unknown[]): unknown;
+  [key: string]: unknown;
+}
+
+/** Slice `reference` (features/mastering/reference-mastering + library picker). */
+export interface LgmdmReferenceSlice {
+  onRefFileSelected?: () => void;
+  updateRefPreviewBtn?: () => void;
+  updateButtonState?: () => void;
+  stopRefPreview?: () => void;
+  bandEQ?: { getGainsArray?: () => unknown[]; [key: string]: unknown };
+  renderAdvicePanel?: (data: Record<string, unknown>, title: string, suffix?: string) => void;
+  [key: string]: unknown;
+}
+
+/** Slice `previewController` (features/audio/preview-controller). */
+export interface LgmdmPreviewControllerSlice {
+  start?(...args: unknown[]): unknown;
+  stop?(...args: unknown[]): unknown;
+  teardown?(...args: unknown[]): unknown;
+  request?(...args: unknown[]): unknown;
+  isEnabled?(): boolean;
+  isRunning?(): boolean;
+  isReady?(): boolean;
+  getAudio?(): HTMLAudioElement | null;
+  setServerState?(...args: unknown[]): unknown;
+  getDurationSec?(): number;
+  getSourceId?(): unknown;
+  getSourceMeta?(): unknown;
+  [key: string]: unknown;
+}
+
+/** Slice `mixerUI`/`mixerUi` (features/audio/mixer-ui). */
+export interface LgmdmMixerUISlice {
+  activate?: () => void;
+  deactivate?: () => void;
+  [key: string]: unknown;
+}
+
+/** Slice `mixer` (features/audio/mixer-engine: estado + transporte mínimo). */
+export interface LgmdmMixerSlice {
+  state?: unknown;
+  previewEngine?: unknown;
+  functions?: {
+    playPreview?(): unknown;
+    stopPreview?(...args: unknown[]): unknown;
+    togglePreview?(): unknown;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
 /**
- * Namespace global completo. Las props declaradas tienen tipo concreto;
- * el índice `any` absorbe los slices legacy aún sin tipar.
+ * Namespace global completo. Todas las claves montadas están declaradas
+ * con tipo concreto o de registro (`Record<string, unknown>`); no hay
+ * índice de escape en la raíz.
  */
 export interface LgmdmNamespace {
   state?: PublicState & Record<string, any>;
@@ -201,9 +304,60 @@ export interface LgmdmNamespace {
     setPreviewStatus?: (msg: string) => void;
     [key: string]: unknown;
   };
-  // Legacy sin tipar (ai, mixer*, console, spectrum, …):
-  // se tipan y declaran arriba a medida que se migran.
-  [key: string]: any;
+  ai?: LgmdmAiSlice;
+  analysis?: LgmdmAnalysisSlice;
+  console?: LgmdmMasterConsoleSlice | undefined;
+  masterConsole?: LgmdmMasterConsoleSlice | undefined;
+  mixerEngine?: typeof import('../features/audio/mixer-engine').mixerEngine;
+  mixer?: LgmdmMixerSlice;
+  mixerUI?: LgmdmMixerUISlice;
+  mixerUi?: LgmdmMixerUISlice;
+  mixerUiModel?: {
+    defaultStemParams?: () => unknown;
+    detectStemType?: (filename: string) => string;
+    stemEmoji?: (type: string) => string;
+    [key: string]: unknown;
+  };
+  mixerState?: { stems: Record<string, unknown>; [key: string]: unknown };
+  createMixerLibraryService?(...args: unknown[]): unknown;
+  params?: LgmdmParamsSlice;
+  mastering?: LgmdmMasteringSlice;
+  reference?: LgmdmReferenceSlice;
+  workspace?: { getCurrent?: () => string | undefined; setWorkspace?: (ws: string) => void; [key: string]: unknown };
+  previewController?: LgmdmPreviewControllerSlice;
+  eqWaveform?: { showLoudnessMeter?: (v: number | null | undefined) => void; [key: string]: unknown };
+  premium?: { open?: () => void; [key: string]: unknown };
+  playback?: { toggle?: () => unknown; stopAll?: () => void; [key: string]: unknown };
+  shortcuts?: { show?: () => void; [key: string]: unknown };
+  audio?: { getContext?: () => AudioContext | null; [key: string]: unknown };
+  meters?: Record<string, unknown>;
+  spectrum?: { clear?: () => void; [key: string]: unknown };
+  visualSuite?: {
+    updateMetrics?(...args: unknown[]): void;
+    applyChassisTheme?(...args: unknown[]): void;
+    [key: string]: unknown;
+  };
+  library?: Record<string, unknown>;
+  tabs?: Record<string, unknown>;
+  sliders?: Record<string, unknown>;
+  pro?: Record<string, unknown>;
+  visualizerRender?: { drawWaterfallFrame?(...args: unknown[]): unknown; [key: string]: unknown };
+  chainFamilyTabs?: Record<string, unknown>;
+  sliderIdToParam?: Record<string, string>;
+  // Flags de montaje único: persisten en el namespace entre HMR/reloads.
+  fileHandlingBound?: boolean;
+  flexLayoutBound?: boolean;
+  workspaceTabsBound?: boolean;
+  tabsHandlerBound?: boolean;
+  referenceMasteringBound?: boolean;
+  undoBound?: boolean;
+  shortcutsBound?: boolean;
+  analysisViewBound?: boolean;
+  proInsertRackBound?: boolean;
+  referencePickerBound?: boolean;
+  slidersBound?: boolean;
+  themeSwitcherBound?: boolean;
+  visualSuiteBound?: boolean;
 }
 
 /**

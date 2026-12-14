@@ -167,7 +167,7 @@ function collectReferenceParamsObj(): Record<string, unknown> {
     dither_mode: reqInput('s-dither-mode', '08-reference-mastering').value,
     dynamics_margin_db: reqInput('s-ref-dynmargin', '08-reference-mastering').value,
     stereo_blend: (parseFloat(reqInput('s-ref-stereoblend', '08-reference-mastering').value) / 100).toFixed(2),
-    band_gains_array: lgmdm()?.reference?.bandEQ?.getGainsArray() ?? [],
+    band_gains_array: lgmdm()?.reference?.bandEQ?.getGainsArray?.() ?? [],
     ms_eq_matching: reqInput('s-ref-ms-eq', '08-reference-mastering')?.checked ?? true, adaptive_loudness_weighting: reqInput('s-ref-adaptive-loudness', '08-reference-mastering')?.checked ?? true,
     loudness_sensitivity_amount: ((parseFloat(reqInput('s-ref-loudness-sensitivity', '08-reference-mastering')?.value || '65') / 100)).toFixed(2),
     premium_match_profile: reqInput('s-ref-premium-profile', '08-reference-mastering')?.value || 'balanced',
@@ -628,7 +628,7 @@ async function submitReferenceMasterJob(): Promise<void> {
     refWs.onopen = () => {
       reconnectAttempts = 0;
       const params = collectReferenceParamsObj();
-      const bandGains = lgmdm()?.reference?.bandEQ?.getGainsArray() ?? [];
+      const bandGains = lgmdm()?.reference?.bandEQ?.getGainsArray?.() ?? [];
       const refLibId = lgState().reference?.libraryId;
       const ws = refWs;
       if (!ws) return;
@@ -1010,7 +1010,7 @@ function startReferencePolling(jobId: string): void {
           window.renderAdvicePanel?.(data.mix_advice_after as Record<string, unknown>, 'Evaluación', '— Resultado');
         }
         if (data.analysis_after) {
-          lg().ai.setContext?.({ ...data.analysis_after, mix_advice: data.mix_advice_after });
+          lg().ai?.setContext?.({ ...data.analysis_after, mix_advice: data.mix_advice_after });
         }
       } else if (data.status === 'error' || data.status === 'failed') {
         stopPoll();
