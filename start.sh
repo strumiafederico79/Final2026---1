@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
 #  start.sh — LGMDM Studio: instala (si hace falta), arranca y administra
-#  Repo: https://github.com/strumiafederico79/Final2026---
+#  Repo: https://github.com/strumiafederico79/Final2026---1
 #
 #  COMANDO GLOBAL (recomendado): instalalo una sola vez y usalo desde
 #  cualquier carpeta:
@@ -37,7 +37,7 @@
 # ============================================================================
 set -Eeuo pipefail
 
-REPO_URL="https://github.com/strumiafederico79/Final2026---.git"
+REPO_URL="https://github.com/strumiafederico79/Final2026---1.git"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 GLOBAL_CMD="studio"

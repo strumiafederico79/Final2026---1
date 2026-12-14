@@ -52,7 +52,7 @@ Clona el repositorio en el directorio personal del usuario actual:
 
 ```bash
 cd "$HOME"
-git clone https://github.com/strumiafederico79/Final2026---.git
+git clone https://github.com/strumiafederico79/Final2026---1.git
 cd "$HOME/Final2026---"
 ```
 
