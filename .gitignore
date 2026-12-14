@@ -242,3 +242,6 @@ backend/.env
 .frontend/
 .venv/
 .env*
+
+# Claude Code worktrees (checkouts anidados de este mismo repo)
+.claude/worktrees/
