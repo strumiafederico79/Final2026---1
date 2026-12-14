@@ -1,6 +1,7 @@
 // params-builder.ts — mastering params assembler
 
 import { byId, requireById } from '../../core/dom';
+import { isCadenaInjected } from '../workspace/cadena-fragment';
 import { lgmdm } from '../../core/lgmdm';
 import { escapeHtml } from '../../core/ui';
 
@@ -12,7 +13,7 @@ import { escapeHtml } from '../../core/ui';
       const softMissing = new Set<string>();
       function softEl(id: string): HTMLInputElement | null {
         const el = byId<HTMLInputElement>(id);
-        if (!el && !softMissing.has(id)) {
+        if (!el && isCadenaInjected() && !softMissing.has(id)) {
           softMissing.add(id);
           console.error(`[params] control faltante, campo omitido: #${id}`);
         }

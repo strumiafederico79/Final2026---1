@@ -5,6 +5,7 @@ import { lgmdm } from '../../core/lgmdm';
 import { byId } from '../../core/dom';
 import { bindOnce } from '../../core/ui';
 import { getPrefersReducedMotion, fitCanvas, createFrameMeasurer, formatDbValue } from '../../core/utils';
+import { isCadenaInjected } from '../workspace/cadena-fragment';
 
 // Migración U-2 (2026-12-11): sin `any`. Namespace vía el accesor único
 // core/lgmdm (slices core tipados; el resto legacy por índice `[key]: any`
@@ -426,6 +427,8 @@ interface ConsoleState {
   }
 
   function drawEqChainResponse() {
+    // Sin fragmento inyectado, collect() omitiría ~100 controles con warning por id.
+    if (!isCadenaInjected()) return;
     const canvas = byId<HTMLCanvasElement>('eqChainResponseCanvas'); if (!canvas) return;
     const rect = frameMeasurer.measure(canvas, 'eqChainResponseCanvas');
     if (rect.width < 4 || rect.height < 4) return;
@@ -642,6 +645,7 @@ interface ConsoleState {
     wireMirrors();
     updateReadouts();
     updateStageCards();
+    drawEqChainResponse();
   }, { once: true });
 
   let wired = false;

@@ -1359,7 +1359,7 @@ function renderReferenceMatch(rm: Record<string, unknown>, refAnalysis: Record<s
 // ── A/B Panel ──────────────────────────────────────────────────────
 
 function bindBtnAB(): void {
-  const btn = byId<HTMLButtonElement>('btnAB');
+  const btn = document.getElementById('btnAB') as HTMLButtonElement | null;
   if (!btn || btn.dataset.abBound === '1') return;
   btn.dataset.abBound = '1';
   btn.addEventListener('click', () => {
