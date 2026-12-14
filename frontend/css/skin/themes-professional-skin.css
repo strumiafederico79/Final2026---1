@@ -4347,3 +4347,19 @@ input[type="range"]:active::-moz-range-thumb {
 
 
 
+
+/* ── Valores iniciales migrados desde cadena-html.ts (antes style= inline) ── */
+.marconi-brass-ring .step-tick:nth-child(1) { --step-deg: -90deg; }
+.marconi-brass-ring .step-tick:nth-child(2) { --step-deg: -45deg; }
+.marconi-brass-ring .step-tick:nth-child(3) { --step-deg: 0deg; }
+.marconi-brass-ring .step-tick:nth-child(4) { --step-deg: 45deg; }
+.marconi-brass-ring .step-tick:nth-child(5) { --step-deg: 90deg; }
+.thd-bar.f0 { height: 100%; }
+.thd-bar.f2 { height: 25%; }
+.thd-bar.f3 { height: 18%; }
+.thd-bar.f4 { height: 8%; }
+.thd-bar.f5 { height: 5%; }
+.ms-bar.mid-heavy { width: 95%; }
+.ms-bar.mid-bal { width: 78%; }
+.ms-bar.wide-bal { width: 65%; }
+.ms-bar.air-aura { width: 50%; }
