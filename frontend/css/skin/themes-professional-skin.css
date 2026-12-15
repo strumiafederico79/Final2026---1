@@ -52,7 +52,7 @@ body::before {
 }
 
 .brand-lockup .logo {
-  color: #ffffff;
+  color: #F4F1EA;
   font-weight: 900;
   letter-spacing: -0.02em;
   text-shadow: 0 0 25px var(--ui-accent), 0 0 50px var(--ui-accent-ghost);
@@ -113,7 +113,7 @@ body::before {
 .header-btn:hover {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
   border-color: var(--ui-accent);
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 20px var(--ui-accent-ghost), 0 4px 12px rgba(0, 0, 0, 0.5);
   transform: translateY(-1px);
 }
@@ -136,7 +136,7 @@ body::before {
 #btnOpenPremiumSuite {
   background: linear-gradient(135deg, rgba(35, 231, 255, 0.16), rgba(155, 92, 255, 0.22));
   border: 1px solid var(--ui-accent);
-  color: #ffffff;
+  color: #F4F1EA;
   font-weight: 800;
   letter-spacing: 0.08em;
   box-shadow: 0 0 22px var(--ui-accent-ghost), inset 0 1px 0 rgba(255, 255, 255, 0.2);
@@ -150,7 +150,7 @@ body::before {
 #btnToggleInsertRack {
   background: linear-gradient(135deg, rgba(255, 176, 79, 0.16), rgba(255, 100, 50, 0.18));
   border: 1px solid var(--ui-warn);
-  color: #ffffff;
+  color: #F4F1EA;
   font-weight: 800;
   letter-spacing: 0.08em;
   box-shadow: 0 0 20px var(--ui-warn-glow), inset 0 1px 0 rgba(255, 255, 255, 0.2);
@@ -184,7 +184,7 @@ body::before {
 .auth-logout-btn:hover {
   background: rgba(255, 42, 95, 0.25);
   border-color: #ff2a5f;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 12px rgba(255, 42, 95, 0.4);
 }
 
@@ -198,7 +198,7 @@ body::before {
 .auth-admin-btn:hover {
   background: rgba(255, 184, 0, 0.25);
   border-color: #ffb800;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 12px rgba(255, 184, 0, 0.4);
 }
 
@@ -227,13 +227,13 @@ body::before {
 }
 
 .sidebar-tab:hover {
-  color: #ffffff;
+  color: #F4F1EA;
   background: rgba(255, 255, 255, 0.05);
   border-color: rgba(255, 255, 255, 0.1);
 }
 
 .sidebar-tab.active {
-  color: #ffffff;
+  color: #F4F1EA;
   background: linear-gradient(135deg, var(--ui-accent-ghost) 0%, rgba(255, 255, 255, 0.04) 100%);
   border: 1px solid var(--ui-accent);
   box-shadow: 0 0 20px var(--ui-accent-ghost), inset 0 0 14px var(--ui-accent-ghost);
@@ -301,7 +301,7 @@ body::before {
 }
 
 .process-card-header, .control-card-head, .lg-panel-head {
-  color: #ffffff;
+  color: #F4F1EA;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -522,7 +522,7 @@ input[type="range"]:active::-moz-range-thumb {
 .lg-transport-btn:not(:disabled):hover,
 .btn-secondary:not(:disabled):hover {
   border-color: var(--ui-accent);
-  color: #ffffff;
+  color: #F4F1EA;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%);
   box-shadow: 0 0 18px var(--ui-accent-ghost), 0 4px 12px rgba(0, 0, 0, 0.5);
   transform: translateY(-1px);
@@ -542,7 +542,7 @@ input[type="range"]:active::-moz-range-thumb {
 .lg-workspace-preset-card button:hover {
   background: linear-gradient(135deg, var(--ui-accent-ghost) 0%, rgba(255, 255, 255, 0.08) 100%);
   border-color: var(--ui-accent);
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 20px var(--ui-accent-ghost), inset 0 0 14px var(--ui-accent-ghost);
   transform: translateY(-1px);
 }
@@ -609,13 +609,13 @@ input[type="range"]:active::-moz-range-thumb {
 }
 
 .lg-workspace-workspace-tab:hover {
-  color: #ffffff;
+  color: #F4F1EA;
   border-color: rgba(255, 255, 255, 0.15);
   background: rgba(255, 255, 255, 0.06);
 }
 
 .lg-workspace-workspace-tab.active {
-  color: #ffffff;
+  color: #F4F1EA;
   background: linear-gradient(135deg, var(--ui-accent-ghost) 0%, rgba(255, 255, 255, 0.05) 100%), #0c1220;
   border-color: var(--ui-accent);
   box-shadow: 0 0 18px var(--ui-accent-ghost), inset 0 1px 0 rgba(255, 255, 255, 0.15);
@@ -699,7 +699,7 @@ input[type="range"]:active::-moz-range-thumb {
   font-family: var(--mono);
   font-size: var(--text-lg);
   font-weight: 800;
-  color: #ffffff;
+  color: #F4F1EA;
   letter-spacing: -0.01em;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
 }
@@ -729,7 +729,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 .lg-console-actions .lg-ghost-btn:hover {
   border-color: var(--ui-accent);
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 16px var(--ui-accent-ghost), inset 0 1px 0 rgba(255, 255, 255, 0.2);
   transform: translateY(-1px);
 }
@@ -803,7 +803,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 .lg-wave-playhead {
   width: 2px;
-  background: #ffffff;
+  background: #F4F1EA;
   box-shadow: 0 0 10px #00f0ff, 0 0 20px #00f0ff;
   z-index: 5;
 }
@@ -1135,7 +1135,7 @@ input[type="range"]:active::-moz-range-thumb {
 .lg-transport-btn:hover {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(0, 0, 0, 0.5) 100%), #182030;
   border-color: var(--ui-accent);
-  color: #ffffff;
+  color: #F4F1EA;
   transform: translateY(-1px);
   box-shadow: 0 0 16px var(--ui-accent-ghost), 0 4px 12px rgba(0, 0, 0, 0.7);
 }
@@ -1244,7 +1244,7 @@ input[type="range"]:active::-moz-range-thumb {
   font-size: var(--text-md);
   font-weight: 800;
   letter-spacing: 0.12em;
-  color: #ffffff;
+  color: #F4F1EA;
   text-transform: uppercase;
   display: flex;
   justify-content: space-between;
@@ -1267,7 +1267,7 @@ input[type="range"]:active::-moz-range-thumb {
 }
 
 .meters-toggle:hover {
-  color: #ffffff;
+  color: #F4F1EA;
   border-color: var(--ui-accent);
 }
 
@@ -1388,7 +1388,7 @@ input[type="range"]:active::-moz-range-thumb {
 .preset-btn:hover {
   background: linear-gradient(180deg, #273142 0%, #161d2a 100%);
   border-color: rgba(0, 229, 255, 0.35);
-  color: #ffffff;
+  color: #F4F1EA;
   transform: translateY(-1px);
   box-shadow: 0 5px 12px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
@@ -1404,7 +1404,7 @@ input[type="range"]:active::-moz-range-thumb {
   border: 1px solid rgba(0, 229, 255, 0.6);
   border-top: 1px solid rgba(0, 229, 255, 0.85);
   border-bottom: 2px solid #005f73;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 16px rgba(0, 229, 255, 0.3), inset 0 0 12px rgba(0, 229, 255, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
@@ -1530,7 +1530,7 @@ input[type="range"]:active::-moz-range-thumb {
   border-radius: 3px;
   background: linear-gradient(180deg, #0284c7 0%, #0369a1 100%);
   border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 10px rgba(2, 132, 199, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
@@ -1564,7 +1564,7 @@ input[type="range"]:active::-moz-range-thumb {
 #btnAutoMaster:not(:disabled):hover {
   background: linear-gradient(180deg, #154566 0%, #0c293f 100%);
   border-color: #00f0ff;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7), 0 0 28px rgba(0, 240, 255, 0.4), inset 0 0 12px rgba(0, 240, 255, 0.2);
   transform: translateY(-1px);
 }
@@ -1588,7 +1588,7 @@ input[type="range"]:active::-moz-range-thumb {
 #btnAiSuggest:not(:disabled):hover {
   background: linear-gradient(180deg, #253143 0%, #161e2c 100%);
   border-color: rgba(0, 229, 255, 0.4);
-  color: #ffffff;
+  color: #F4F1EA;
 }
 
 #btnMaster {
@@ -1610,7 +1610,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 #btnMaster:not(:disabled):hover {
   background: linear-gradient(180deg, #1affaa 0%, #00bd78 100%);
-  box-shadow: 0 8px 30px rgba(0, 230, 153, 0.55), 0 4px 10px rgba(0, 0, 0, 0.7), inset 0 1px 0 #ffffff;
+  box-shadow: 0 8px 30px rgba(0, 230, 153, 0.55), 0 4px 10px rgba(0, 0, 0, 0.7), inset 0 1px 0 #F4F1EA;
   transform: translateY(-2px);
 }
 
@@ -1632,7 +1632,7 @@ input[type="range"]:active::-moz-range-thumb {
 #secondaryBtnGrid .btn:not(:disabled):hover {
   background: linear-gradient(180deg, #222936 0%, #141924 100%);
   border-color: rgba(0, 229, 255, 0.3);
-  color: #ffffff;
+  color: #F4F1EA;
 }
 
 #btnAB {
@@ -1654,7 +1654,7 @@ input[type="range"]:active::-moz-range-thumb {
 #btnAB:not(:disabled):hover {
   background: linear-gradient(180deg, #3c2452 0%, #20122e 100%);
   border-color: #c084fc;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 24px rgba(192, 132, 252, 0.45), inset 0 0 10px rgba(192, 132, 252, 0.2);
 }
 
@@ -1663,7 +1663,7 @@ input[type="range"]:active::-moz-range-thumb {
   border: 1px solid rgba(56, 189, 248, 0.5);
   border-top: 1px solid #7dd3fc;
   border-bottom: 2px solid #075985;
-  color: #ffffff;
+  color: #F4F1EA;
   font-family: var(--sans);
   font-weight: 800;
   font-size: var(--text-md);
@@ -1694,7 +1694,7 @@ input[type="range"]:active::-moz-range-thumb {
   border-radius: 50%;
   background: linear-gradient(135deg, #0284c7 0%, #075985 100%);
   border: 1.5px solid rgba(56, 189, 248, 0.6);
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6), 0 0 20px rgba(2, 132, 199, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   display: flex;
   align-items: center;
@@ -1955,7 +1955,7 @@ input[type="range"]:active::-moz-range-thumb {
   font-family: var(--mono);
   font-size: var(--text-sm);
   font-weight: 800;
-  color: #ffffff;
+  color: #F4F1EA;
 }
 
 /* Floating DAW Pro Insert Rack */
@@ -2010,7 +2010,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 .pir-btn:hover {
   border-color: #00e5ff;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
 }
 
@@ -2077,7 +2077,7 @@ input[type="range"]:active::-moz-range-thumb {
   font-family: var(--sans);
   font-size: var(--text-xl);
   font-weight: 800;
-  color: #ffffff;
+  color: #F4F1EA;
   margin: var(--space-1) 0;
 }
 
@@ -2097,7 +2097,7 @@ input[type="range"]:active::-moz-range-thumb {
 .pro-close:hover {
   background: rgba(255, 66, 100, 0.15);
   border-color: #ff4264;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 12px rgba(255, 66, 100, 0.5);
 }
 
@@ -2130,13 +2130,13 @@ input[type="range"]:active::-moz-range-thumb {
 .pro-tab-btn:hover {
   background: linear-gradient(180deg, #1c2638 0%, #101622 100%);
   border-color: rgba(0, 229, 255, 0.35);
-  color: #ffffff;
+  color: #F4F1EA;
 }
 
 .pro-tab-btn.active {
   background: linear-gradient(180deg, #0d273a 0%, #071926 100%);
   border: 1px solid #00e5ff;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 14px rgba(0, 229, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
@@ -2171,7 +2171,7 @@ input[type="range"]:active::-moz-range-thumb {
   font-size: var(--text-sm);
   font-weight: 800;
   letter-spacing: 0.04em;
-  color: #ffffff;
+  color: #F4F1EA;
 }
 
 .mxr-ch-close {
@@ -2224,14 +2224,14 @@ input[type="range"]:active::-moz-range-thumb {
 .mxr-btn-ms[data-action="mute"].active-mute {
   background: linear-gradient(180deg, #e11d48 0%, #9f1239 100%);
   border-color: #fb7185;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 14px rgba(225, 29, 72, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
 .mxr-btn-ms[data-action="solo"].active-solo {
   background: linear-gradient(180deg, #10b981 0%, #047857 100%);
   border-color: #34d399;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 14px rgba(16, 185, 129, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
@@ -2504,7 +2504,7 @@ input[type="range"]:active::-moz-range-thumb {
 .dsp-node:hover {
   background: #172030;
   border-color: #00f0ff;
-  color: #ffffff;
+  color: #F4F1EA;
   box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
   transform: translateY(-1px);
 }
@@ -3354,7 +3354,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 .chassis-btn.active {
   background: #1e293b;
-  color: #ffffff;
+  color: #F4F1EA;
 }
 
 /* ── Theme 1: SLATE (Stealth Graphite / Neon Cyan) ── */
@@ -3379,7 +3379,7 @@ input[type="range"]:active::-moz-range-thumb {
 }
 [data-chassis-theme="neve"] .chassis-btn[data-chassis="neve"] {
   background: #a82020;
-  color: #ffffff;
+  color: #F4F1EA;
   font-weight: 900;
 }
 [data-chassis-theme="neve"] .rotor-notch {
@@ -3405,7 +3405,7 @@ input[type="range"]:active::-moz-range-thumb {
 }
 [data-chassis-theme="ssl"] .chassis-btn[data-chassis="ssl"] {
   background: #3b82f6;
-  color: #ffffff;
+  color: #F4F1EA;
   font-weight: 900;
 }
 [data-chassis-theme="ssl"] #rotorInputGain .rotor-notch { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
@@ -3520,7 +3520,7 @@ input[type="range"]:active::-moz-range-thumb {
   height: 22px;
   border-radius: 50%;
   background: radial-gradient(circle, #f1f5f9 0%, #cbd5e1 40%, #475569 100%);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.7), inset 0 1px 1px #ffffff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.7), inset 0 1px 1px #F4F1EA;
   border: 2px solid #0f172a;
   z-index: 3;
 }
@@ -3758,7 +3758,7 @@ input[type="range"]:active::-moz-range-thumb {
   height: 14px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #fbbf24 0%, #d97706 70%, #78350f 100%);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), inset 0 1px 1px #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), inset 0 1px 1px #F4F1EA;
   border: 1px solid #451a03;
   z-index: 2;
 }
@@ -3975,7 +3975,7 @@ input[type="range"]:active::-moz-range-thumb {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   font-weight: 900;
-  color: #ffffff;
+  color: #F4F1EA;
   background: #000000;
   padding: 1px 3px;
   border-radius: 1px;
@@ -4049,7 +4049,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 .safety-led-indicator.active {
   background: #ef4444;
-  box-shadow: 0 0 10px #ef4444, inset 0 1px 1px #ffffff;
+  box-shadow: 0 0 10px #ef4444, inset 0 1px 1px #F4F1EA;
 }
 
 /* ── 13.7 THD+N Harmonic Overtone Spectral Matrix ─────────────────────────── */
@@ -4163,7 +4163,7 @@ input[type="range"]:active::-moz-range-thumb {
   height: 20px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #94a3b8 0%, #475569 50%, #1e293b 100%);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8), inset 0 1px 1px #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.8), inset 0 1px 1px #F4F1EA;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4182,7 +4182,7 @@ input[type="range"]:active::-moz-range-thumb {
 
 .vintage-jewel-lamp.flashing .jewel-facet-glass {
   background: radial-gradient(circle at 35% 35%, #ffffff 0%, #ef4444 60%, #b91c1c 100%);
-  box-shadow: 0 0 16px #ef4444, 0 0 28px #ef4444, inset 0 1px 2px #ffffff;
+  box-shadow: 0 0 16px #ef4444, 0 0 28px #ef4444, inset 0 1px 2px #F4F1EA;
 }
 
 .jewel-tag {

@@ -440,7 +440,7 @@
   color: var(--ui-muted);
   cursor: pointer;
 }
-.mxr-ch-close:hover { background: var(--ui-danger); color: #fff; border-color: var(--ui-danger); }
+.mxr-ch-close:hover { background: var(--ui-danger); color: var(--ui-text-on-accent, #F4F1EA); border-color: var(--ui-danger); }
 
 .mxr-fader-area {
   display: flex;

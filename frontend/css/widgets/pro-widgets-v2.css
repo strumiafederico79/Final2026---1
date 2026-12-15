@@ -125,7 +125,7 @@
 .ps-pill.active {
   background: rgba(92, 232, 255, 0.15);
   border-color: var(--ui-accent, #42e8ff);
-  color: #fff;
+  color: var(--ui-text-on-accent, #F4F1EA);
 }
 
 .cd-sidechain {

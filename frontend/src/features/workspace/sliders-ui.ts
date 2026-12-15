@@ -93,6 +93,21 @@ document.addEventListener('input', (e) => {
   if (v) v.textContent = entry[1](parseFloat(t.value));
 }, { signal });
 
+// Reset a default (C4.1): doble-click o Cmd/Ctrl+click sobre un slider
+// registrado lo vuelve a su valor inicial (defaultValue del markup) y
+// dispara 'input' burbujeante para badges, mirrors y collect.
+function resetSliderFromEvent(target: EventTarget | null): void {
+  const el = target as HTMLInputElement | null;
+  if (!el || el.type !== 'range' || !el.id || !sliderFmtById.has(el.id)) return;
+  el.value = el.defaultValue;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+document.addEventListener('dblclick', (e) => resetSliderFromEvent(e.target), { signal });
+document.addEventListener('click', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  resetSliderFromEvent(e.target);
+}, { signal });
+
 // ── Sliders inline (referencia) ────────────────────────────────────────
 
 const inlineSliders: Array<[string, string, Fmt]> = [

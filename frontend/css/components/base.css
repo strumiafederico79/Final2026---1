@@ -27,7 +27,7 @@
       }
       ::selection {
         background: color-mix(in srgb, var(--ui-warm) 35%, transparent);
-        color: #fff;
+        color: var(--ui-text);
       }
 
       label:has(> input[type="checkbox"]:checked) {
