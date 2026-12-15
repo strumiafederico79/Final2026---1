@@ -45,7 +45,8 @@ import '../features/workspace/file-handling'; // fileInput → state.selectedFil
 import '../features/workspace/sliders-ui'; // slider live-update + multiband tabs + workflow rail (before mastering-actions)
 import '../features/canvas/eq-waveform'; // EQ curve canvas (HP/LP/6 bands/shelves) + waveform + loudness meter
 import '../features/workspace/mastering-actions'; // btnAnalyze/btnMaster*/btnPitch handlers (after sliders-ui + eq-waveform)
-import '../features/audio/preview-controller'; // server preview (POST /preview/source, /preview, /preview/meters polling)
+import '../features/audio/preview-controller';
+import '../features/audio/midi-transport'; // server preview (POST /preview/source, /preview, /preview/meters polling)
 import '../features/workspace/meters-dashboard'; // dashboard polling + meters subscribe (lives in timeline-meters)
 import '../features/audio/timeline-meters'; // real-time meters via server-side timeline pre-computed (RAF)
 import '../features/workspace/lufs-normalize'; // btnNormalizeLufs → /master/normalize/sync (download)

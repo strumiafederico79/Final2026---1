@@ -358,6 +358,7 @@ export interface LgmdmNamespace {
   slidersBound?: boolean;
   themeSwitcherBound?: boolean;
   soundBound?: boolean;
+  midiBound?: boolean;
   visualSuiteBound?: boolean;
 }
 

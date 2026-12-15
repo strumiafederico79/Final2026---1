@@ -223,3 +223,12 @@
 @media (max-width: 760px) {
   #sound-volume { display: none; }
 }
+
+/* ── Control de transporte MIDI (Web MIDI) ── */
+#midi-toggle-btn[aria-pressed="false"] {
+  opacity: 0.55;
+}
+#midi-toggle-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
