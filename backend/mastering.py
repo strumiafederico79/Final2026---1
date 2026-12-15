@@ -241,9 +241,9 @@ class MasteringParams:
     clipper_ceiling: float = 0.98
     clipper_drive_db: float = 0.0
     # ── Limitador ────────────────────────────────────────────────────────────
-    limiter_ceiling: float = 0.95
+    limiter_ceiling: float = 0.89
     limiter_bypass: bool = False
-    limiter_release_ms: float = 80.0
+    limiter_release_ms: float = 50.0
     # ── Reducción de ruido ───────────────────────────────────────────────────
     nr_bypass: bool = True
     nr_strength: float = 0.5
@@ -4025,9 +4025,9 @@ def apply_mastering_chain(
     clipper_mode: str = "soft",
     clipper_ceiling: float = 0.98,
     clipper_drive_db: float = 0.0,
-    limiter_ceiling: float = 0.95,
+    limiter_ceiling: float = 0.89,
     limiter_bypass: bool = False,
-    limiter_release_ms: float = 80.0,
+    limiter_release_ms: float = 50.0,
     eq_mode: str = "iir",              # "iir" (zero-phase, actual) | "linear_phase" (FIR)
     linear_phase_taps: int = 2049,
     low_end_mono_freq: float = 120.0,
@@ -4805,8 +4805,8 @@ def process_audio(
     clipper_mode: str = "soft",
     clipper_ceiling: float = 0.98,
     clipper_drive_db: float = 0.0,
-    limiter_ceiling: float = 0.95,
-    limiter_release_ms: float = 80.0,
+    limiter_ceiling: float = 0.89,
+    limiter_release_ms: float = 50.0,
     limiter_bypass: bool = False,
     eq_mode: str = "iir",
     linear_phase_taps: int = 2049,
