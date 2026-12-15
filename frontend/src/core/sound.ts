@@ -16,7 +16,10 @@ type SoundId =
   | 'toggle-switch-off'
   | 'modal-open-rise'
   | 'modal-close-fall'
-  | 'notification-gentle-bell';
+  | 'notification-gentle-bell'
+  | 'select-item'
+  | 'success-subtle-ping'
+  | 'warning-buzz';
 
 const SOUNDS: Record<SoundId, { file: string; volume: number }> = {
   'click-crisp-primary': { file: '/sounds/click-crisp-primary.wav', volume: 0.42 },
@@ -28,6 +31,9 @@ const SOUNDS: Record<SoundId, { file: string; volume: number }> = {
   'modal-open-rise': { file: '/sounds/modal-open-rise.wav', volume: 0.34 },
   'modal-close-fall': { file: '/sounds/modal-close-fall.wav', volume: 0.32 },
   'notification-gentle-bell': { file: '/sounds/notification-gentle-bell.wav', volume: 0.42 },
+  'select-item': { file: '/sounds/select-item.wav', volume: 0.35 },
+  'success-subtle-ping': { file: '/sounds/success-subtle-ping.wav', volume: 0.38 },
+  'warning-buzz': { file: '/sounds/warning-buzz.wav', volume: 0.42 },
 };
 
 const STORAGE_KEY = 'lgmdm-sfx-prefs';
@@ -188,6 +194,17 @@ function onDelegatedClick(e: MouseEvent): void {
     return;
   }
 
+  const downloadBtn = target.closest<HTMLButtonElement>('#btnDownload');
+  if (downloadBtn && !downloadBtn.disabled) {
+    playSound('success-subtle-ping');
+    return;
+  }
+
+  if (target.closest('.preset-btn')) {
+    playSound('select-item');
+    return;
+  }
+
   const primary = target.closest<HTMLButtonElement>(
     '#btnMaster, #btnAutoMaster, #btnMasterSync, #btnAnalyze, #btnAnalyzeGrid',
   );
@@ -205,6 +222,11 @@ function bindDelegatedClicks(): void {
   if (delegatedBound) return;
   delegatedBound = true;
   document.addEventListener('click', onDelegatedClick);
+  window.addEventListener('lgmdm:preview-ready', (e) => {
+    if ((e as CustomEvent<{ ready?: boolean }>).detail?.ready) {
+      playSound('notification-gentle-bell');
+    }
+  });
 }
 
 // Auto-boot (mismo patrón que theme/switcher): bindea controles y delegación.

@@ -1,3 +1,5 @@
+import { playSound } from '../../core/sound';
+
 // Toast notification system
 export interface ToastOptions {
   message: string;
@@ -44,6 +46,8 @@ export class Toast {
     toast.textContent = options.message;
 
     this.container.appendChild(toast);
+    if (options.type === 'error') playSound('error-soft-thud');
+    else if (options.type === 'warning') playSound('warning-buzz');
 
     // Animate in
     requestAnimationFrame(() => {
