@@ -36,8 +36,6 @@ Tests (backend; pytest **no** viene en `requirements.txt`, se instala aparte):
 ```bash
 backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt   # una vez
 backend/.venv/bin/python -m pytest backend/tests -q                       # suite completa
-backend/.venv/bin/python -m pytest backend/tests/test_limiter_state.py -q # un archivo
-backend/.venv/bin/python -m pytest backend/tests/test_auth.py -q -k login # un test por nombre
 ```
 
 Lint: no hay script de lint de frontend (el `tsc` del build es el typecheck). Ruff está configurado en `backend/pyproject.toml` (`E/F/W/I`, line-length 120) pero no viene en `requirements-dev`; instalarlo aparte para correr `ruff check backend`.
@@ -58,7 +56,7 @@ Definida en `/root/PUERTOS.md`. Solo la copia canónica `/root/edit/*` usa **800
 ## Arquitectura — backend (FastAPI)
 
 - `backend/app.py` ensambla la app con routers-factory en `backend/routers/` (`create_*_router`). Los routers de audio (stems, mastering, mixer, streaming, advanced_dsp) reciben dependencias inyectadas vía `_audio_router_dependencies = dict(globals())`: imports en `app.py` que parecen no usarse en el archivo **sí** se usan vía ese dict (hay un ignore de Ruff F401 hecho a propósito; no limpiarlos).
-- Grupos: info/dashboard, auth, library + reference_library, jobs + projects, analysis, ai, preview, y los de audio arriba. Casi todos los routers HTTP cuelgan de `get_current_user`.
+- Casi todos los routers HTTP cuelgan de `get_current_user`.
 - **Auth**: login devuelve JWT en body **y** cookie HttpOnly (`SameSite=Lax`, `Secure` según `X-Forwarded-Proto`); el frontend solo guarda el perfil en `sessionStorage`, nunca el token. Rate-limit de login: 5/min por IP (slowapi). Detalle crítico: `AUTH_DISABLED` default es **`"1"`** en código (`backend/auth.py:225`) — con eso el login está desactivado y todo request es admin local. El `.env` local lo pone en `0` para que exista gate de login; sin esa línea en `backend/.env` el login "no funciona" (nunca pide credenciales). Usuarios en `backend/users_db.json` (ignorado por git): rol `admin|user` + estado `approved|pending|rejected`; el admin se siembra desde `ADMIN_EMAIL`/`ADMIN_PASSWORD`.
 - **Jobs**: mastering/reference corren como jobs async (`job_service.py`, `job_store.py`, `job_runners.py`) con polling desde el front; el preview en vivo usa endpoints sincrónicos de `routers/preview.py`.
 - **WebSockets**: `/ws/ref-stream` (reference matching, ticket en subprotocol `lgmdm-ws-ticket`), `/ws/dashboard`, `/ws/mix-stream`, y `/ws/master-stream` que es **backend-only por diseño** (sin consumer en el frontend; el preview en vivo va por `/preview` + polling). No agregar consumer para master-stream sin decisión explícita.
