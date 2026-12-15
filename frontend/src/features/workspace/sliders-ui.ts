@@ -89,8 +89,18 @@ document.addEventListener('input', (e) => {
   if (!t || !t.id) return;
   const entry = sliderFmtById.get(t.id);
   if (!entry) return;
+  // Detent central (C4.3): en bipolares (min<0<max), cerca del 0 se asienta en 0.
+  const minN = parseFloat(t.min);
+  const maxN = parseFloat(t.max);
+  const stepN = parseFloat(t.step) || 1;
+  if (Number.isFinite(minN) && Number.isFinite(maxN) && minN < 0 && maxN > 0 &&
+      Math.abs(parseFloat(t.value)) <= stepN / 2) {
+    t.value = '0';
+  }
+  const text = entry[1](parseFloat(t.value));
+  t.title = text;
   const v = document.getElementById(entry[0]);
-  if (v) v.textContent = entry[1](parseFloat(t.value));
+  if (v) v.textContent = text;
 }, { signal });
 
 // Reset a default (C4.1): doble-click o Cmd/Ctrl+click sobre un slider
@@ -106,6 +116,52 @@ document.addEventListener('dblclick', (e) => resetSliderFromEvent(e.target), { s
 document.addEventListener('click', (e) => {
   if (!e.ctrlKey && !e.metaKey) return;
   resetSliderFromEvent(e.target);
+}, { signal });
+
+// Ajuste fino (C4.1): Shift+fleo el paso/formato a 1/5 del step de forma
+// temporal. El input nativo sanitiza el valor al step vigente, así que el
+// paso fino se instala solo durante el gesto (keydown puntual o el drag
+// con Shift apretado) y se restaura al terminar.
+function fineStepOf(el: HTMLInputElement): number {
+  return (parseFloat(el.step) || 1) / 5;
+}
+function fmtStep(n: number): string {
+  return String(Number(n.toFixed(10)));
+}
+document.addEventListener('keydown', (e) => {
+  if (!e.shiftKey) return;
+  const t = e.target as HTMLInputElement | null;
+  if (!t || t.type !== 'range' || !t.id || !sliderFmtById.has(t.id)) return;
+  if (!['ArrowUp', 'ArrowRight', 'ArrowLeft', 'ArrowDown'].includes(e.key)) return;
+  e.preventDefault();
+  const dir = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1;
+  const minN = parseFloat(t.min) || 0;
+  const maxN = parseFloat(t.max) || 100;
+  const origStep = t.step || '1';
+  const fine = fineStepOf(t);
+  const stepped = minN + Math.round((parseFloat(t.value) + dir * fine - minN) / fine) * fine;
+  const clamped = Math.min(maxN, Math.max(minN, stepped));
+  t.step = fmtStep(fine);
+  t.value = fmtStep(clamped);
+  t.step = origStep;
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+}, { signal });
+document.addEventListener('pointerdown', (e) => {
+  if (!e.shiftKey) return;
+  const t = e.target as HTMLInputElement | null;
+  if (!t || t.type !== 'range' || !t.id || !sliderFmtById.has(t.id)) return;
+  if (t.dataset.fineStepSaved) return;
+  const origStep = t.step || '1';
+  t.dataset.fineStepSaved = origStep;
+  t.step = fmtStep(fineStepOf(t));
+  const restore = (): void => {
+    t.step = t.dataset.fineStepSaved || origStep;
+    delete t.dataset.fineStepSaved;
+    window.removeEventListener('pointerup', restore);
+    window.removeEventListener('pointercancel', restore);
+  };
+  window.addEventListener('pointerup', restore);
+  window.addEventListener('pointercancel', restore);
 }, { signal });
 
 // ── Sliders inline (referencia) ────────────────────────────────────────
@@ -139,8 +195,11 @@ inlineSliders.forEach(([sid, vid, fmt]) => sliderFmtById.set(sid, [vid, fmt]));
 const fillAllSliderValues = (): void => {
   sliderFmtById.forEach(([vid, fmt], sid) => {
     const s = document.getElementById(sid) as HTMLInputElement | null;
+    if (!s) return;
+    const text = fmt(parseFloat(s.value));
+    s.title = text;
     const v = document.getElementById(vid);
-    if (s && v) v.textContent = fmt(parseFloat(s.value));
+    if (v) v.textContent = text;
   });
 };
 if (typeof window.requestIdleCallback === 'function') {
