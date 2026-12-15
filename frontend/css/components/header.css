@@ -211,3 +211,15 @@
   gap: 5px;
   cursor: pointer;
 }
+
+/* ── Controles de sonido de interfaz (mute + volumen) ── */
+#sound-volume {
+  width: 64px;
+  accent-color: var(--ui-accent);
+}
+#sound-toggle-btn[aria-pressed="true"] {
+  opacity: 0.55;
+}
+@media (max-width: 760px) {
+  #sound-volume { display: none; }
+}

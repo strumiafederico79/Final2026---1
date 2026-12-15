@@ -1,4 +1,5 @@
 import { lgmdm } from '../../core/lgmdm';
+import { playSound } from '../../core/sound';
 // Theme switcher — cycles through the available themes and persists the choice.
 // Exposes `window.toggleTheme()` so the keyboard-shortcuts module can bind
 // `Ctrl+T` to the same controller.
@@ -83,6 +84,7 @@ export function setTheme(theme: Theme): void {
   currentTheme = theme;
   applyTheme(theme);
   writeTheme(theme);
+  playSound(theme === 'dark' ? 'toggle-switch-off' : 'toggle-switch-on');
 }
 
 /** Avanza al siguiente tema del ciclo (botón TEMA / Ctrl+T). */

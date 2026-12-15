@@ -1,3 +1,4 @@
+import { playSound } from '../../core/sound';
 import { lg } from '../../core/lgmdm';
 import { ensureCadenaFragment } from '../workspace/cadena-fragment';
 // features/ai/assistant.ts — Asistente de IA (estilo LANDR AI).
@@ -177,6 +178,7 @@ function aiAppendSuggestionCard(suggestedParams: Record<string, unknown>, summar
     applyBtn.disabled = true;
     cancelBtn.disabled = true;
     card.classList.add('applied');
+    playSound('notification-gentle-bell');
   });
   actions.appendChild(applyBtn);
   card.appendChild(actions);

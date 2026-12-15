@@ -57,6 +57,7 @@ import '../features/ai/assistant'; // AI panel: /ai/status, /ai/chat, /analysis 
 // Antes eager siempre (~78KB de fuente) para una pestaña no-default.
 // audio-tap/master-console leen LGMDM.mixerEngine con ?. (null-safe).
 import '../features/theme/switcher';
+import '../core/sound';
 import '../features/ui/toast';
 import '../features/presets/save'; // exposes window.saveCurrentPreset
 

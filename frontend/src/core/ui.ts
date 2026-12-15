@@ -1,5 +1,6 @@
 // UI core — bindOnce, escapeHtml, showToast, playback arbiter
 
+import { playSound } from './sound';
 import { getJSON, setJSON } from './storage';
 import { lgmdm } from './lgmdm';
 
@@ -128,6 +129,8 @@ export function showStatus(
 ): void {
   const text = message == null ? '' : String(message);
   const safeType = (type === 'warn' ? 'warning' : type) as StatusType;
+  if (safeType === 'error') playSound('error-soft-thud');
+  else if (safeType === 'done') playSound('loading-complete-chord');
 
   const targeted = typeof target === 'string' ? document.getElementById(target) : target;
   if (targeted) {

@@ -1,3 +1,4 @@
+import { playSound } from '../../core/sound';
 import type { JobId } from '../../core/state';
 import { audioEngine } from '../../core/audio-engine';
 import { escapeHtml as escapeHtmlCore } from '../../core/ui';
@@ -1478,6 +1479,7 @@ function openMultiRefModal(): void {
   const modal = document.createElement('div');
   modal.id = 'multiRefModal';
   modal.className = 'multi-ref-modal';
+  playSound('modal-open-rise');
 
   const box = document.createElement('div');
   box.className = 'multi-ref-box';
@@ -1534,13 +1536,14 @@ function openMultiRefModal(): void {
   addSlot();
   addSlot();
 
-  box.querySelector('#multiRefCancelBtn')?.addEventListener('click', () => modal.remove());
+  box.querySelector('#multiRefCancelBtn')?.addEventListener('click', () => { playSound('modal-close-fall'); modal.remove(); });
   box.querySelector('#multiRefSubmitBtn')?.addEventListener('click', async () => {
     const valid = refData.filter((r) => r.file);
     if (valid.length < 2) {
       lgUi().showStatus?.(null, 'Subí al menos 2 referencias.', 'error');
       return;
     }
+    playSound('modal-close-fall');
     modal.remove();
     lgUi().clearResults?.();
     lgUi().showStatus?.(null, 'Multi-reference mastering…', 'processing');

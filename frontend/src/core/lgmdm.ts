@@ -357,6 +357,7 @@ export interface LgmdmNamespace {
   referencePickerBound?: boolean;
   slidersBound?: boolean;
   themeSwitcherBound?: boolean;
+  soundBound?: boolean;
   visualSuiteBound?: boolean;
 }
 

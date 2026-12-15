@@ -1,4 +1,5 @@
 // keyboard-shortcuts.ts — keyboard shortcuts
+import { playSound } from './sound';
 import { lgmdm } from './lgmdm';
 
 interface ShortcutAction {
@@ -161,6 +162,7 @@ let modal: HTMLDivElement | null = null;
 let modalAbort: AbortController | null = null;
 
 function closeShortcutsModal(): void {
+  playSound('modal-close-fall');
   if (modalAbort) { modalAbort.abort(); modalAbort = null; }
   if (modal) {
     // FIX M4: el setAttribute('aria-hidden') estaba después de modal.remove()
@@ -171,6 +173,7 @@ function closeShortcutsModal(): void {
 }
 
 function showShortcutsModal(): void {
+  playSound('modal-open-rise');
   if (modal) {
     // Toggle: if visible, close; if hidden, show.
     const hidden = modal.getAttribute('aria-hidden') === 'true';
