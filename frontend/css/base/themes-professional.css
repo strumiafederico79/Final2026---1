@@ -28,14 +28,14 @@
         (no se usan en código activo).
 
    Themes soportados (definidos en este archivo):
-     • dark (default) y light — utility themes.
+     • neon-tokyo (DEFAULT) y light — neon-tokyo es el preset cyberpunk
+       de arranque; dark y light son los utility themes.
      • 3 presets cyberpunk ciclables desde el botón TEMA / Ctrl+T
        (src/features/theme/switcher.ts): neon-tokyo, acid-terminal,
        synth-sunset. Ciclo: dark → neon-tokyo → acid-terminal →
        synth-sunset → light.
-     • `:root` (abajo) es la paleta por defecto antes de que el switcher
-       aplique data-theme; NO es un tema elegible (tercera paleta solo
-       mientras no hay data-theme).
+     • `:root` (abajo) espeja los valores de neon-tokyo para que el
+       primer paint ya sea el tema por defecto; NO es un tema elegible.
 
    Carga (orden real en src/entrypoints/index.ts):
      index.html → tokens.css/themes.css (por <link> desde public/css/base/,
@@ -47,26 +47,26 @@
    ════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  --ui-bg: #070812;
-  --ui-surface: #0d1220;
-  --ui-surface-2: #12182a;
-  --ui-surface-3: #1a2340;
-  --ui-panel: rgba(255,255,255,.038);
-  --ui-panel-strong: rgba(255,255,255,.06);
-  --ui-border: rgba(155,92,255,.18);
-  --ui-border-2: rgba(255,255,255,.05);
-  --ui-border-strong: rgba(35,231,255,.32);
-  --ui-text: #f4f7ff;
-  --ui-text-soft: #c4ccda;
-  --ui-muted: #8995b0;
-  --ui-faint: #9aa4ba;
-  --ui-accent: #23e7ff;
-  --ui-accent-2: #9b5cff;
-  --ui-good: #45f6b2;
-  --ui-warn: #ffbd4a;
-  --ui-warn-2: #d97706;
-  --ui-warn-glow: rgba(251, 191, 36, 0.15);
-  --ui-danger: #ff4264;
+  --ui-bg: #0a0812;
+  --ui-surface: #120e22;
+  --ui-surface-2: #1a1433;
+  --ui-surface-3: #241c45;
+  --ui-panel: rgba(255,46,196,.05);
+  --ui-panel-strong: rgba(255,46,196,.09);
+  --ui-border: rgba(255,46,196,.22);
+  --ui-border-2: rgba(46,242,255,.20);
+  --ui-border-strong: rgba(255,46,196,.55);
+  --ui-text: #f6f2ff;
+  --ui-text-soft: #d5ccec;
+  --ui-muted: #a297c9;
+  --ui-faint: #8a7eb8;
+  --ui-accent: #ff2ec4;
+  --ui-accent-2: #2ef2ff;
+  --ui-good: #2dffa6;
+  --ui-warn: #ffd23f;
+  --ui-warn-2: #ff9f1c;
+  --ui-warn-glow: rgba(255, 210, 63, 0.25);
+  --ui-danger: #ff3b5c;
   --ui-info: #4dc4ff;
 
   /* ── Brand warm amber (studio brand identity, consistent across themes) ── */
@@ -74,16 +74,16 @@
   --ui-warm-soft:   #e7b15a;
   --ui-warm-bright: #f0b840;
 
-  --ui-accent-ghost: rgba(35,231,255,.08);
-  --ui-accent2-ghost: rgba(155,92,255,.08);
-  --ui-surface-ghost: rgba(128,128,128,.06);
+  --ui-accent-ghost: rgba(255,46,196,.14);
+  --ui-accent2-ghost: rgba(46,242,255,.13);
+  --ui-surface-ghost: rgba(255,46,196,.05);
   --ui-surface2-ghost: rgba(64,64,64,.10);
-  --ui-shadow: 0 16px 40px rgba(0,0,0,.34);
+  --ui-shadow: 0 16px 45px rgba(255,46,196,.18), 0 0 30px rgba(46,242,255,.08);
   --ui-font-display: Inter,system-ui,sans-serif;
   --ui-font-mono: "IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-  --ui-heading-warm: #d4c18d;
-  --ui-text-warm: #fff9e6;
-  --ui-text-on-accent: #071018;
+  --ui-heading-warm: #ff7ad9;
+  --ui-text-warm: #ffe9fb;
+  --ui-text-on-accent: #19000f;
 }
 
 /* ─────────────────────────────────────────────────────────────

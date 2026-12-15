@@ -46,8 +46,8 @@ function readTheme(): Theme {
   } catch (e) {
     console.warn('[theme] No se pudo leer el tema guardado:', e);
   }
-  // Default to dark for a mastering console UI.
-  return 'dark';
+  // Default: primer preset cyberpunk del ciclo (Neon Tokyo).
+  return 'neon-tokyo';
 }
 
 function writeTheme(theme: Theme): void {
