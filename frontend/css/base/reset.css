@@ -83,7 +83,6 @@ textarea:focus-visible,
 
 [role="dialog"],
 .modal,
-.drawer,
 .pro-overlay {
   overscroll-behavior: contain;
 }

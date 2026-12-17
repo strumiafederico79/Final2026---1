@@ -15,7 +15,7 @@
    959 tablet upper / desktop lower (sidebar collapse)
    1280 wide desktop boundary
 
-   layout-shell.css owns its own shell-half breakpoints (700, 959, 480, height 820).
+   layout-shell.css owns its own shell-half breakpoints (760, 959, 480, height 820 / width 960).
    When editing tablet styles, check BOTH this file AND layout-shell.css.
 
    QA checklist por breakpoint (test con Chrome DevTools responsive mode):
@@ -60,10 +60,9 @@
     height: var(--lg-range-h, 4px);
   }
 
-  .live-spectrum-wrap canvas,
+  /* audit 2026-12: .live-spectrum-wrap y .visualizer-container eliminados (inexistentes) */
   .fft-wrap canvas,
-  .waveform-wrap canvas,
-  .visualizer-container canvas {
+  .waveform-wrap canvas {
     height: var(--canvas-lg);
   }
 
@@ -77,11 +76,6 @@
   /* from chain-family-tabs.css (was 900px) */
   #pasoCadena.chain-r2 .process-card-body {
     grid-template-columns: 1fr;
-  }
-
-  /* from pro-insert-rack.css (was 900px) */
-  .pir-grid {
-    grid-template-columns: repeat(3, minmax(160px, 1fr));
   }
 
   /* from utilities.css (was 860px and 900px) */
@@ -302,10 +296,8 @@
     margin: var(--space-1) 0;
   }
 
-  .live-spectrum-wrap canvas,
   .fft-wrap canvas,
-  .waveform-wrap canvas,
-  .visualizer-container canvas {
+  .waveform-wrap canvas {
     height: var(--canvas-md);
     width: 100%;
   }
@@ -375,10 +367,16 @@
     ───────────────────────────────────────────────────────────────────────── */
 
 /* ─────────────────────────────────────────────────────────────────────────
-    WIDE DESKTOP: ≤ 1280px (consolidated from 1120, 1200, 1280)
+    WIDE DESKTOP dock: 960-1280px (consolidated from 1120, 1200, 1280)
+
+    AUDIT FIX (2026-12): antes este bloque era `max-width: 1280px` SIN scoping
+    inferior y, por orden de carga, ganaba sobre las reglas ≤959 de arriba a
+    TODO ancho ≤1280px (incl. 320px): .pir-grid 4×170px=680px mínimos con
+    overflow-x:hidden → cards 3-4 recortadas e inalcanzables; .chain-r2 2
+    columnas en mobile. Ahora scpeado a 960-1280 (rango real del dock ancho).
     ───────────────────────────────────────────────────────────────────────── */
 
-@media (max-width: 1280px) {
+@media (min-width: 960px) and (max-width: 1280px) {
   /* from chain-family-tabs.css */
   #pasoCadena.chain-r2 .process-card-body {
     grid-template-columns: 1fr 1.2fr;
@@ -388,7 +386,18 @@
   .pir-grid {
     grid-template-columns: repeat(4, minmax(170px, 1fr));
   }
+}
 
+/* TABLET dock: 600-959px (antes max-width:959px; a <600px cae al base
+   auto-fit minmax(180px,1fr) de pro-insert-rack.css, que siempre cabe). */
+@media (min-width: 600px) and (max-width: 959px) {
+  /* from pro-insert-rack.css (was 900px) */
+  .pir-grid {
+    grid-template-columns: repeat(3, minmax(160px, 1fr));
+  }
+}
+
+@media (max-width: 1280px) {
   /* from utilities.css (was 1120px) */
   .preset-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -429,9 +438,7 @@
   }
 
   /* from studio-pro.css (was 780px, minified) */
-  .pro-meters-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  /* audit 2026-12: .pro-meters-grid eliminado (clase inexistente) */
   .pro-control-row {
     grid-template-columns: 1fr;
   }
@@ -494,10 +501,8 @@
     max-height: 120px;
   }
 
-  .live-spectrum-wrap canvas,
   .fft-wrap canvas,
-  .waveform-wrap canvas,
-  .visualizer-container canvas {
+  .waveform-wrap canvas {
     height: var(--canvas-sm);
   }
 

@@ -65,7 +65,6 @@
   background: linear-gradient(135deg, var(--ui-accent2-ghost), var(--ui-accent-ghost));
   border-color: var(--ui-border-strong);
 }
-.lg-workspace-tab-icon { margin-right: 6px; }
 .console-workspace { display: none; }
 .console-workspace.active { display: flex; flex-direction: column; gap: 10px; }
 
@@ -111,11 +110,8 @@
   grid-template-columns: minmax(0, 1.75fr) minmax(260px, 0.85fr);
   gap: var(--space-3);
 }
-@media (max-width: 959px) {
-  .lg-console-main {
-    grid-template-columns: 1fr;
-  }
-}
+/* audit 2026-12: el colapso a 1fr vive en responsive.css (≤959px), que carga
+   después; esta media query duplicada se eliminó. */
 .lg-wave-panel {
   background: var(--ui-panel-strong);
   border: 1px solid var(--ui-border);
@@ -363,19 +359,8 @@
   overflow: hidden;
 }
 
-/* ── Chain (componente reactivo de masterización) ── */
-.lg-chain {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  align-items: stretch;
-  padding: var(--space-2);
-  background: var(--ui-panel-strong);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius);
-}
-
-
+/* audit 2026-12: .lg-chain eliminado (clase inexistente; viven .lg-chain-node
+   y .lg-chain-control-strip). */
 
 /* ── Mixer side panel ── */
 .mxr-side-panel {
@@ -404,18 +389,9 @@
 /* ── Compact utility ── */
 .compact { font-size: var(--text-md); }
 
-/* ── Brand lockup (header) ── */
-.brand-lockup { display: flex; align-items: center; gap: 10px; }
-.brand-copy { display: flex; flex-direction: column; line-height: 1.2; }
-.brand-subtitle {
-  font-weight:700;font-size:var(--text-2xs);font-family:var(--ui-font-mono, monospace);
-  letter-spacing: 0.16em;
-  color: var(--ui-muted);
-  text-transform: uppercase;
-}
-
-/* ── Header button variants ── */
-.header-btn--wide { padding: var(--space-2) 14px; }
+/* audit 2026-12: .brand-lockup/.brand-copy/.brand-subtitle/.header-btn--wide
+   vivían también aquí (duplicados de header.css, la autoridad del header).
+   Consolidados en header.css — se eliminaron estas copias. */
 
 /* ── Mixer channels (mxr-*) ── */
 .mxr-channel {
@@ -580,40 +556,8 @@
   cursor: pointer;
 }
 
-/* ── System chip (header brand center) ── */
-.system-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: var(--space-1) 10px;
-  background: var(--ui-panel-strong);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-pill);
-  font-weight:700;font-size:var(--text-2xs);font-family:var(--ui-font-mono, monospace);
-  letter-spacing: 0.14em;
-  color: var(--ui-text);
-  text-transform: uppercase;
-}
-.system-dot {
-  width: 6px; height: 6px;
-  border-radius: 50%;
-  background: var(--ui-good);
-  box-shadow: 0 0 6px var(--ui-good);
-}
-
-/* ── Logo mark (LG inline en header) ── */
-.logo-mark {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-2));
-  color: var(--ui-bg);
-  font-weight:900;font-size:var(--text-base);font-family:var(--ui-font-mono, monospace);
-  border-radius: var(--radius-md);
-  box-shadow: 0 4px 12px var(--ui-accent-ghost);
-}
+/* audit 2026-12: .system-chip/.system-dot/.logo-mark consolidados en
+   header.css (geometría + fuente) — el skin sigue repintando background/glow. */
 
 /* ── Limiter stage chip (mastering chain visualization) ── */
 .limiter {

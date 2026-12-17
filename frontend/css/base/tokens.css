@@ -88,5 +88,6 @@
   --z-modal:       1200;  /* modals (auth, pro-overlay) */
   --z-admin:       1300;  /* admin (must beat modal) */
   --z-switcher:    1400;  /* theme switcher (must beat modal+admin) */
+  --z-js-required: 2147483646; /* js-required overlay (auth.css; 1 below compat) */
   --z-compat:      2147483647; /* compat wall */
 }

@@ -1,15 +1,15 @@
 /* LGMDM REBUILD 01 — authoritative visual system */
 
-:root {
-  color-scheme: dark;
-}
+/* audit 2026-12: color-scheme movido a themes-professional.css por tema
+   (dark en :root + light en el tema light) — el :root fijo dejaba los
+   controles nativos oscuros en el tema light. */
 
-.drop-zone small,
-.small-text {
+.drop-zone small {
   font-size: var(--text-xs);
   color: var(--ui-muted);
   line-height: 1.45;
 }
+/* .small-text: canónico en utilities.css (auditoría 2026-12) */
 
 .file-name {
   font-size: var(--text-xs);
@@ -22,24 +22,12 @@
 
 
 
-.param label, .field-group, .ref-match-option, .checkbox-row{
+.param label, .field-group, .ref-match-option{
   font-size: var(--text-xs);
   color: var(--ui-muted);
 }
-
-
-
-.checkbox-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-
-.space-top-sm,
-.mt-sm {
-  margin-top: var(--space-2);
-}
+/* audit 2026-12: .checkbox-row/.space-top-sm/.mt-sm canónicos en utilities.css
+   (sus valores ganadores quedaron ahí); se eliminaron estas copias. */
 
 .lg-console-topbar > div:first-child {
   min-width: 0;
@@ -119,22 +107,9 @@
   border-color: color-mix(in srgb, var(--ui-accent) 42%, var(--ui-border));
 }
 
-.lg-waveform, .lg-spectrum, .lgmdm-visualizer, .visualizer-container, .analyzer-card{
-  border: 1px solid var(--ui-border);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, var(--ui-panel-strong), var(--ui-panel));
-  overflow: hidden;
-}
-
-.lg-waveform canvas,
-.lg-spectrum canvas,
-.visualizer-container canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-height: var(--canvas-md);
-  background: linear-gradient(180deg, rgba(255, 255, 255, .02), transparent);
-}
+/* audit 2026-12: .lg-waveform/.lg-spectrum/.lgmdm-visualizer/
+   .visualizer-container/.analyzer-card eliminadas (clases inexistentes;
+   viven .lg-spectrum-panel/.lg-spectrum-stage/.lg-wave-panel). */
 
 .lg-chain-node {
   display: flex;
@@ -177,26 +152,16 @@
 }
 
 #auth-overlay.hidden,
-.hidden,
-.lgjs-hidden,
-.hidden-panel {
+.hidden {
   display: none;
 }
+/* audit 2026-12: .lgjs-hidden (inexistente) y .hidden-panel (duplicado de
+   utilities.css) eliminados de este grupo. */
 
 
 
-.auth-logo {
-  font-size: var(--text-lg);
-  font-weight: 800;
-  letter-spacing: -.02em;
-  color: var(--ui-text);
-  text-align: center;
-  margin-bottom: var(--space-5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .5rem;
-}
+/* audit 2026-12: .auth-logo eliminado (clase del login; lgmdm.css no carga
+   en login.html, que tiene su propia regla en auth.css). */
 
 
 
@@ -204,13 +169,8 @@
 
 
 
-.auth-tab.active {
-  background: var(--ui-accent-ghost);
-  color: var(--ui-text);
-  border: 1px solid var(--ui-border-strong);
-  box-shadow: var(--shadow-sm);
-  font-weight: 700;
-}
+/* audit 2026-12: .auth-tab.active eliminado (solo existe en login.html;
+   la regla canónica vive en auth.css, que no carga la consola). */
 
 
 
@@ -228,85 +188,11 @@
 
 
 
-.auth-msg.error {
-  background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ui-danger) 35%, transparent);
-  color: var(--ui-danger);
-}
-
-.auth-msg.success {
-  background: color-mix(in srgb, var(--ui-good) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ui-good) 35%, transparent);
-  color: var(--ui-good);
-}
-
-#auth-user-bar {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 34px;
-  padding: 0 var(--space-1) 0 10px;
-  box-sizing: border-box;
-}
-
-#auth-user-bar[hidden] {
-  display: none !important;
-}
-
-.auth-user-name {
-  font-weight: 700;
-  color: var(--ui-accent);
-  max-width: 140px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--text-sm);
-}
-
-.auth-logout-btn {
-  height: 26px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm, 4px);
-  border: 1px solid var(--ui-border);
-  background: var(--ui-panel-strong);
-  color: var(--ui-text-soft);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: all .18s ease;
-}
-
-.auth-logout-btn:hover {
-  border-color: var(--ui-danger);
-  color: var(--ui-danger);
-}
-
-.auth-admin-btn,
-#admin-panel-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 26px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm, 4px);
-  border: 1px solid var(--ui-warn-glow);
-  background: var(--ui-warn-glow);
-  color: var(--ui-warn);
-  font-size: var(--text-sm);
-  font-weight: 700;
-  cursor: pointer;
-  transition: all .18s ease;
-}
-
-.auth-admin-btn:hover,
-#admin-panel-btn:hover {
-  background: var(--ui-warn-glow);
-  border-color: var(--ui-warn);
-  color: var(--ui-text);
-}
+/* audit 2026-12: .auth-msg.error/.success eliminados (solo login.html genera
+   .auth-msg vía features/auth/login.ts; la regla canónica vive en auth.css).
+   #auth-user-bar/.auth-user-name/.auth-logout-btn/.auth-admin-btn migrados a
+   header.css (autoridad del header) — se eliminó también el !important del
+   [hidden] (innecesario: la especificidad id+attr ya gana). */
 
 .spectrum-freq-scale {
   display: flex;
@@ -365,8 +251,8 @@
   justify-content: center;
 }
 .multi-ref-box {
-  background: var(--ui-panel-bg, #1a1a2e);
-  border: 1px solid var(--ui-border, #333);
+  background: var(--ui-panel-strong); /* audit 2026-12: --ui-panel-bg no existe */
+  border: 1px solid var(--ui-border);
   border-radius: 12px;
   padding: 24px;
   max-width: 600px;
@@ -384,11 +270,11 @@
   background: rgba(255, 255, 255, 0.03);
 }
 .multi-ref-file { flex: 1; font-size: var(--text-2xs); }
-.multi-ref-label { font-size: var(--text-2xs); color: var(--ui-text-dim, #aaa); }
+.multi-ref-label { font-size: var(--text-2xs); color: var(--ui-muted); /* audit 2026-12: --ui-text-dim no existe */ }
 .multi-ref-weight { width: 80px; }
 .multi-ref-weight-val {
   font-size: var(--text-2xs);
-  color: var(--ui-text, #e0e0e0);
+  color: var(--ui-text);
   min-width: 30px;
 }
 .multi-ref-ab-btn {

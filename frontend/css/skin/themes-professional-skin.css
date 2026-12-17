@@ -481,8 +481,7 @@ input[type="range"]:active::-moz-range-thumb {
    ───────────────────────────────────────────────────────────── */
 /* Flagship Primary Button */
 .btn-primary,
-.lg-primary-btn,
-#btnStartMastering {
+.lg-primary-btn { /* audit 2026-12: #btnStartMastering (inexistente) eliminado */
   background: linear-gradient(135deg, var(--ui-accent) 0%, var(--ui-accent-2) 100%);
   color: #04060b;
   font-weight: 900;
@@ -499,8 +498,7 @@ input[type="range"]:active::-moz-range-thumb {
 }
 
 .btn-primary:not(:disabled):hover,
-.lg-primary-btn:not(:disabled):hover,
-#btnStartMastering:not(:disabled):hover {
+.lg-primary-btn:not(:disabled):hover {
   transform: translateY(-2px) scale(1.02);
   box-shadow: 0 0 45px var(--ui-accent), 0 10px 32px rgba(0, 0, 0, 0.7);
   filter: brightness(1.15);
@@ -1958,29 +1956,12 @@ input[type="range"]:active::-moz-range-thumb {
   color: #F4F1EA;
 }
 
-/* Floating DAW Pro Insert Rack */
-.pro-insert-rack {
-  background: rgba(7, 10, 18, 0.92);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(0, 229, 255, 0.3);
-  border-top: 1px solid rgba(0, 229, 255, 0.55);
-  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.85), 0 0 25px rgba(0, 229, 255, 0.1);
-  border-radius: 8px;
-}
-
-.pir-titlebar {
-  background: linear-gradient(180deg, #131b29 0%, #0a0e17 100%);
-  border-bottom: 1px solid rgba(0, 229, 255, 0.2);
-  height: 40px;
-  padding: 0 14px;
-}
-
+/* Floating DAW Pro Insert Rack — audit 2026-12: el bloque legacy (~85 líneas)
+   era copia muerta de widgets/pro-insert-rack.css (que carga DESPUÉS y gana
+   en todas las propiedades compartidas). Solo quedan las propiedades que el
+   skin aporta realmente (fuente mono + glow cyan); el resto era código muerto. */
 .pir-title {
   font-family: var(--mono);
-  font-size: var(--text-sm);
-  font-weight: 800;
-  letter-spacing: 0.08em;
   color: #00f0ff;
   text-transform: uppercase;
   text-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
@@ -1988,58 +1969,31 @@ input[type="range"]:active::-moz-range-thumb {
 
 .pir-count {
   font-family: var(--mono);
-  font-size: var(--text-2xs);
   font-weight: 700;
-  color: #94a3b8;
-  background: rgba(255, 255, 255, 0.06);
-  padding: 2px 7px;
-  border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .pir-btn {
-  background: linear-gradient(180deg, #1e2636 0%, #111622 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: #cbd5e1;
   font-family: var(--mono);
-  font-size: var(--text-sm);
-  border-radius: 4px;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
-  transition: all 0.18s ease;
 }
 
 .pir-btn:hover {
-  border-color: #00e5ff;
   color: #F4F1EA;
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.3);
 }
 
 .pir-btn--accent {
-  background: linear-gradient(180deg, #00e5ff 0%, #0284c7 100%);
-  color: #04121a;
-  font-weight: 900;
-  border-color: #38e1ff;
   box-shadow: 0 0 14px rgba(0, 229, 255, 0.4);
 }
 
 .pir-card {
-  background: linear-gradient(180deg, #131824 0%, #0a0d15 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 6px;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.pir-card[data-active="true"] {
-  border-color: rgba(82, 242, 189, 0.5);
-  box-shadow: 0 0 16px rgba(82, 242, 189, 0.2), 0 4px 12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(82, 242, 189, 0.3);
 }
 
 .pir-card-title {
   font-family: var(--mono);
-  font-size: var(--text-sm);
   font-weight: 800;
-  letter-spacing: 0.04em;
   color: #f1f5f9;
 }
 

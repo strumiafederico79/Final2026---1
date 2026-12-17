@@ -47,6 +47,8 @@
    ════════════════════════════════════════════════════════════════════════ */
 
 :root {
+  color-scheme: dark; /* audit 2026-12: movido desde lgmdm.css (el :root fijo
+    rompía los controles nativos del tema light, que define light abajo) */
   --ui-bg: #0a0812;
   --ui-surface: #120e22;
   --ui-surface-2: #1a1433;
@@ -77,7 +79,6 @@
   --ui-accent-ghost: rgba(255,46,196,.14);
   --ui-accent2-ghost: rgba(46,242,255,.13);
   --ui-surface-ghost: rgba(255,46,196,.05);
-  --ui-surface2-ghost: rgba(64,64,64,.10);
   --ui-shadow: 0 16px 45px rgba(255,46,196,.18), 0 0 30px rgba(46,242,255,.08);
   --ui-font-display: Inter,system-ui,sans-serif;
   --ui-font-mono: "IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
@@ -89,8 +90,10 @@
 /* ─────────────────────────────────────────────────────────────
    Theme presets
    ───────────────────────────────────────────────────────────── */
-/* Legacy utility themes remain usable, but inherit the new semantic system. */
-:root[data-theme="dark"], .theme-dark {
+/* Legacy utility themes remain usable, but inherit the new semantic system.
+   audit 2026-12: alternativas .theme-* eliminadas (el switcher solo usa
+   data-theme — src/features/theme/switcher.ts). */
+:root[data-theme="dark"] {
   --ui-bg: #0d1117;
   --ui-surface: #131922;
   --ui-surface-2: #1b2531;
@@ -115,13 +118,13 @@
   --ui-accent-ghost: rgba(77,220,255,.08);
   --ui-accent2-ghost: rgba(154,124,255,.08);
   --ui-surface-ghost: rgba(128,128,128,.06);
-  --ui-surface2-ghost: rgba(64,64,64,.10);
   --ui-shadow: 0 16px 40px rgba(0,0,0,.4);
   --ui-heading-warm: #d4c18d;
   --ui-text-warm: #fff9e6;
   --ui-text-on-accent: #071018;
 }
-:root[data-theme="light"], .theme-light {
+:root[data-theme="light"] {
+  color-scheme: light; /* audit 2026-12: controles nativos claros */
   --ui-bg: #f3f5f7;
   --ui-surface: #ffffff;
   --ui-surface-2: #e9eef2;
@@ -146,7 +149,6 @@
   --ui-accent-ghost: rgba(8,124,167,.09);
   --ui-accent2-ghost: rgba(85,88,187,.09);
   --ui-surface-ghost: rgba(0,0,0,.04);
-  --ui-surface2-ghost: rgba(0,0,0,.07);
   --ui-shadow: 0 14px 32px rgba(18,32,44,.10);
   --ui-heading-warm: #7a6a42;
   --ui-text-warm: #3a2f1a;
@@ -157,7 +159,7 @@
 
 /* 1. Neon Tokyo — lluvia de neón: magenta + cyan sobre índigo casi negro.
       muted #a297c9 sobre bg #0a0812 ≈ 7.4:1 (AA). */
-:root[data-theme="neon-tokyo"], .theme-neon-tokyo {
+:root[data-theme="neon-tokyo"] {
   --ui-bg: #0a0812;
   --ui-surface: #120e22;
   --ui-surface-2: #1a1433;
@@ -178,6 +180,7 @@
   --ui-warn-2: #ff9f1c;
   --ui-warn-glow: rgba(255, 210, 63, 0.25);
   --ui-danger: #ff3b5c;
+  --ui-info: #4dc4ff; /* audit 2026-12: paridad con dark/light (toast-info) */
   --ui-accent-ghost: rgba(255,46,196,.14);
   --ui-accent2-ghost: rgba(46,242,255,.13);
   --ui-surface-ghost: rgba(255,46,196,.05);
@@ -189,7 +192,7 @@
 
 /* 2. Acid Terminal — hacker tóxico: verde ácido + rosa neón sobre negro verdoso.
       muted #8fbf9d sobre bg #050a08 ≈ 9.7:1 (AA). */
-:root[data-theme="acid-terminal"], .theme-acid-terminal {
+:root[data-theme="acid-terminal"] {
   --ui-bg: #050a08;
   --ui-surface: #0a1210;
   --ui-surface-2: #0f1a17;
@@ -210,6 +213,7 @@
   --ui-warn-2: #ffaa00;
   --ui-warn-glow: rgba(255, 230, 0, 0.25);
   --ui-danger: #ff2a6d;
+  --ui-info: #4ddcff; /* audit 2026-12: paridad con dark/light (toast-info) */
   --ui-accent-ghost: rgba(57,255,20,.13);
   --ui-accent2-ghost: rgba(255,0,160,.13);
   --ui-surface-ghost: rgba(57,255,20,.05);
@@ -221,7 +225,7 @@
 
 /* 3. Synth Sunset — synthwave/outrun: naranja de atardecer + violeta eléctrico
       sobre púrpura profundo. muted #b3a1d8 sobre bg #140a26 ≈ 8.2:1 (AA). */
-:root[data-theme="synth-sunset"], .theme-synth-sunset {
+:root[data-theme="synth-sunset"] {
   --ui-bg: #140a26;
   --ui-surface: #1b1038;
   --ui-surface-2: #241649;
@@ -242,6 +246,7 @@
   --ui-warn-2: #ff9f1c;
   --ui-warn-glow: rgba(255, 209, 102, 0.25);
   --ui-danger: #ff4d6d;
+  --ui-info: #4dc4ff; /* audit 2026-12: paridad con dark/light (toast-info) */
   --ui-accent-ghost: rgba(255,107,44,.14);
   --ui-accent2-ghost: rgba(180,76,255,.15);
   --ui-surface-ghost: rgba(180,76,255,.06);

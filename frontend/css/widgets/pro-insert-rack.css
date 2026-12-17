@@ -109,7 +109,9 @@
 .pir-grid {
   flex: 1;
   overflow-y: auto;
-  overflow-x: hidden;
+  /* audit fix: auto (no hidden) — si una grilla fija (minmax(170px,…))
+     excede el dock, se scrollea en vez de recortar cards inalcanzables */
+  overflow-x: auto;
   padding: var(--space-2) var(--space-3);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));

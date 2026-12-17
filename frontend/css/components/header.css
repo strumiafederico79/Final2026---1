@@ -54,7 +54,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  line-height: 1.1;
+  line-height: 1.2; /* audit 2026-12: 1.1→1.2, valor que ganaba la cascada previa */
   gap: 1px;
 }
 
@@ -89,21 +89,30 @@
   pointer-events: none;
 }
 
+/* audit 2026-12: canónico único — se consolidaron aquí las propiedades de
+   lgmdm-studio.css (font, color, gap) y del skin (background/border/glow,
+   que sigue pintando la capa skin por orden de carga). */
 .system-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: 6px;
   height: 28px;
   padding: 0 14px;
   border-radius: 20px;
   white-space: nowrap;
   pointer-events: auto;
+  font-weight: 700;
+  font-size: var(--text-2xs);
+  font-family: var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--ui-text);
+  text-transform: uppercase;
 }
 
 .system-dot {
-  width: 7px;
-  height: 7px;
+  width: 6px; /* audit 2026-12: 7px→6px, valor que ganaba la cascada previa */
+  height: 6px;
   border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
@@ -138,7 +147,7 @@
 }
 
 .header-btn--wide {
-  padding: 0 13px;
+  padding: var(--space-2) 14px; /* audit 2026-12: ganaba lgmdm-studio (space-2 14px) */
   letter-spacing: 0.05em;
 }
 
@@ -175,7 +184,7 @@
   font-size: var(--text-sm);
   font-weight: 700;
   color: var(--ui-accent);
-  max-width: 130px;
+  max-width: 140px; /* audit 2026-12: 130→140, valor que ganaba la cascada previa */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -197,6 +206,35 @@
   cursor: pointer;
   line-height: 1;
   margin: 0;
+}
+
+/* audit 2026-12: visuales del user bar migrados desde lgmdm.css (que los
+   ganaba por orden de carga) para que header.css sea la única autoridad. */
+.auth-logout-btn {
+  border: 1px solid var(--ui-border);
+  background: var(--ui-panel-strong);
+  color: var(--ui-text-soft);
+  transition: all .18s ease;
+}
+
+.auth-logout-btn:hover {
+  border-color: var(--ui-danger);
+  color: var(--ui-danger);
+}
+
+.auth-admin-btn,
+#admin-panel-btn {
+  border: 1px solid var(--ui-warn-glow);
+  background: var(--ui-warn-glow);
+  color: var(--ui-warn);
+  transition: all .18s ease;
+}
+
+.auth-admin-btn:hover,
+#admin-panel-btn:hover {
+  background: var(--ui-warn-glow);
+  border-color: var(--ui-warn);
+  color: var(--ui-text);
 }
 
 /* ── Botón premium de fallback (creado por TS si falta en el DOM) ── */

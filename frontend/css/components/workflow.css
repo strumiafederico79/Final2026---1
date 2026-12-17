@@ -104,17 +104,9 @@
         cursor: pointer;
         transition: background 0.12s, border-color 0.12s, color 0.12s;
       }
-      .ab-btn.active-a {
-        border-color: var(--ui-warn);
-        color: var(--ui-warn);
-        background: color-mix(in srgb, var(--ui-warm) 10%, transparent);
-      }
-      .ab-btn.active-b {
-        border-color: var(--ui-warn);
-        color: var(--ui-warn);
-        background: rgba(232, 210, 32, 0.1);
-      }
-      .ab-label {
+      /* audit 2026-12: .ab-btn.active-a/.active-b/.ab-label eliminados
+         (clases inexistentes; vive .lgjs-ab-label) */
+      .lgjs-ab-label {
         font-family: var(--mono);
         font-size: var(--text-xs);
         color: var(--ui-muted);
@@ -275,11 +267,7 @@
       .ref-match-step b {
         color: var(--ui-text);
       }
-      .ref-match-curve-wrap canvas {
-        width: 100%;
-        height: var(--canvas-sm);
-        display: block;
-      }
+      /* audit 2026-12: .ref-match-curve-wrap eliminado (clase inexistente) */
 
       /* ── Barras de comparación visual (match mastering) ── */
       .match-stage-cols {
