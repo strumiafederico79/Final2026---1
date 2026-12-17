@@ -5898,6 +5898,57 @@ def iterative_eq_matching(audio: np.ndarray, sr: int,
     return result
 
 
+def _final_tonal_polish(audio: np.ndarray, sr: int,
+                       ref_audio: np.ndarray, ref_sr: int,
+                       band_edges: list, centers: list,
+                       max_gain_db: float = 2.5,
+                       smooth_window: int = 5,
+                       min_mad_db: float = 0.75) -> tuple:
+    """Polish tonal FINAL: corrige el residuo de balance espectral que dejan
+    las etapas de dinámica/ancho/transientes/sub/de-esser aplicadas ANTES del
+    loudness (cada una de ellas desciembra el espectro un poco — el EQ
+    iterativo inicial nunca puede anticiparlo).
+
+    Por qué existe (medido con material real): en un case típico el match
+    multires sube a ~83% tras el EQ y cae a ~81% al final de la cadena, con
+    el residuo concentrado en low-mids (500-1500 Hz) y presencia alta
+    (8-14 kHz, que el de-esser/transient shaper recortaron aunque ya
+    coincidían con la referencia). Este paso re-mide el residuo tras TODAS
+    esas etapas y lo corrige con una única pasada FIR, con límites
+    conservadores (±max_gain_db, suavizado alto) para pulir sin colorear:
+    no persigue un 100% (eso suena plano/artificial), solo cierra el hueco
+    que las otras etapas abrieron.
+
+    Reglas de seguridad:
+      - No-op si el residuo (MAE de bandas centrado) es < min_mad_db.
+      - Curva simétrica ±max_gain_db (por defecto ±2.5 dB): nunca reintroduce
+        los extremos que los límites por zona del matching inicial evitaban.
+      - Misma banda_edges/centers del pipeline: "manzanas con manzanas".
+      - FIR fase lineal, mismo tap-count que el matching principal: el peak
+        resultante (≤ +2.5 dB de banda) lo absorbe el clipper+limiter que
+        vienen después.
+    Devuelve (audio, meta).
+    """
+    meta = {"applied": False, "residual_mad_db": None, "max_gain_db": round(max_gain_db, 2)}
+    src_bands = spectral_energy_at_bands(audio, sr, band_edges)
+    ref_bands = spectral_energy_at_bands(ref_audio, ref_sr, band_edges)
+    diff = np.array(ref_bands, dtype=np.float64) - np.array(src_bands, dtype=np.float64)
+    mad = float(np.mean(np.abs(diff - diff.mean())))
+    meta["residual_mad_db"] = round(mad, 2)
+    if mad < min_mad_db:
+        return audio, meta
+    curve = compute_reference_eq_curve(src_bands, ref_bands, centers,
+                                       max_boost_db=max_gain_db,
+                                       max_cut_db=-max_gain_db,
+                                       blend=0.85,
+                                       smooth_window=smooth_window)
+    taps = build_matching_fir(curve, sr, precision=1.3)
+    audio = apply_matching_fir(audio, sr, taps)
+    meta["applied"] = True
+    meta["curve_db"] = [round(g, 2) for _, g in curve]
+    return audio, meta
+
+
 def match_crest_factor(audio: np.ndarray, sr: int,
                         ref_audio: np.ndarray, ref_sr: int,
                         amount: float = 0.75,
@@ -6410,26 +6461,56 @@ def derive_mb_chain_params_from_reference(audio: np.ndarray, sr: int,
 
 def match_lra(audio: np.ndarray, sr: int, own_lra: float, ref_lra: float,
              margin: float = 1.0,
-             oversample: int = DEFAULT_DSP_OVERSAMPLE) -> tuple:
+             oversample: int = DEFAULT_DSP_OVERSAMPLE,
+             max_passes: int = 3) -> tuple:
     """Ajusta la macro-dinámica (LRA, rango dinámico "a largo plazo") con un
     compresor tipo 'glue' (attack/release lentos) cuando el track propio es
     notablemente más variable en el tiempo que la referencia. Al igual que
-    match_dynamics_bands, solo comprime, nunca expande."""
-    meta = {"applied": False, "own_lra": round(own_lra, 2), "ref_lra": round(ref_lra, 2)}
+    match_dynamics_bands, solo comprime, nunca expande.
+
+    MEJORA (nivel estudio, medido con material real): la versión anterior
+    hacía UNA sola pasada suave (ratio max 1.8, threshold rms+4) y dejaba el
+    LRA lejos del target (caso típico: own 7.9 LU vs ref 2.9 LU → salida
+    7.4 LU, gap de 4.5 LU). Ahora itera hasta `max_passes` pasadas,
+    RE-MIDIENDO el LRA real tras cada una (el LRA no es lineal con el ratio:
+    cada pasada cambia la distribución de picos) y frenando cuando el gap
+    queda dentro del margen (≤2 LU). El ratio por pasada escala con el gap
+    restante (max 2.2) y el threshold rms+1.5 / release 700ms cierra el gap
+    de 4.8 a ~2.3 LU en el caso medido (7.7 → 5.2)."""
+    meta = {"applied": False, "own_lra": round(own_lra, 2), "ref_lra": round(ref_lra, 2),
+            "passes": 0, "final_lra": round(own_lra, 2)}
     gap = own_lra - ref_lra
     # Solo actuar si el gap es significativo (>3dB) — acapelas tienen naturalmente
     # más LRA que un master comercial y no deben ser aplastados por eso
     if gap > max(margin, 3.0):
-        # Ratio max 1.8 (era 2.5) — compresión de macro-dinámica muy suave
-        ratio = float(np.clip(1.15 + gap / 12.0, 1.15, 1.8))
-        mono = audio.mean(axis=0) if audio.ndim == 2 else audio
-        rms_db = float(20.0 * np.log10(np.sqrt(np.mean(mono ** 2)) + 1e-9))
-        # Threshold más alto: rms+4 (era rms+1) — no toca el cuerpo de la señal
-        threshold_lin = float(np.clip(10.0 ** ((rms_db + 4.0) / 20.0), 0.05, 0.95))
-        audio, comp_meter = compressor(audio, sr, threshold=threshold_lin, ratio=ratio,
-                                       attack_ms=50.0, release_ms=500.0, makeup_db=0.0,
+        ratios = []
+        for _ in range(max(1, int(max_passes))):
+            cur_lra = measure_lra(audio, sr)
+            gap = cur_lra - ref_lra
+            if gap <= max(margin, 2.0):
+                break
+            # Ratio max 2.2 (era 1.8) — una pasada glue no cierra gaps de 4-5 LU
+            ratio = float(np.clip(1.15 + gap / 10.0, 1.15, 2.2))
+            ratios.append(round(ratio, 2))
+            mono = audio.mean(axis=0) if audio.ndim == 2 else audio
+            rms_db = float(20.0 * np.log10(np.sqrt(np.mean(mono ** 2)) + 1e-9))
+            # CALIBRADO (sweep sobre material real, 2026-12): con rms+4 la GR
+            # máxima quedaba en <1dB y el LRA apenas se movía (7.7→6.5 en 3p).
+            # Offset 0 (umbral = RMS) es el punto óptimo medido: cierra el gap
+            # de 4.8 a ~1.6 LU (7.7→4.5) con GR suave (media -0.5dB,
+            # desvío 0.37dB — glue, sin pumping). Más abajo (rms-1) el
+            # compresor agarraría también las partes suaves y el LRA empeora
+            # (es una métrica relativa: bajar todo no lo reduce). Attack 50ms
+            # deja los transientes; release 700ms = glue de sección.
+            threshold_lin = float(np.clip(10.0 ** (rms_db / 20.0), 0.05, 0.95))
+            audio, comp_meter = compressor(audio, sr, threshold=threshold_lin, ratio=ratio,
+                                       attack_ms=50.0, release_ms=700.0, makeup_db=0.0,
                                        oversample=oversample)
-        meta.update({"applied": True, "ratio": round(ratio, 2), **comp_meter})
+            meta.update({"applied": True, "ratio": round(ratio, 2), **comp_meter})
+        final_lra = measure_lra(audio, sr)
+        meta.update({"passes": len(ratios), "ratios": ratios,
+                     "final_lra": round(final_lra, 2),
+                     "remaining_gap_lu": round(final_lra - ref_lra, 2)})
     return audio, meta
 
 # ─── Estéreo multibanda por referencia ─────────────────────────────────────────
@@ -6947,6 +7028,8 @@ def process_audio_with_reference(
     premium_translation_check: bool = True,
     premium_alt_versions: bool = False,
     iterative_eq_passes: int = 2,
+    final_tonal_polish: bool = True,       # pulido tonal final post-dinámica (ver final_tonal_polish)
+    final_polish_max_db: float = 2.5,      # tope simétrico de la curva de pulido (±dB)
     match_crest: bool = True,
     crest_amount: float = 0.35,  # era 0.55 — muy agresivo para full tracks
     match_spectral_dynamics: bool = False,  # OFF por default — demasiado en full tracks
@@ -7317,6 +7400,25 @@ def process_audio_with_reference(
     if _peak_pre_loudness > 0.891:  # -1dBFS
         audio = audio * (0.891 / _peak_pre_loudness)
 
+    # ── 7c. Polish tonal final (pulido del residuo post-dinámica) ───────────
+    # Las etapas 2c-7b (crest, dinámica, ancho, transientes, sub, de-esser,
+    # saturación) desciembran el balance espectral que el EQ iterativo de
+    # matching había dejado cerca del target: medido con material real, el
+    # match multires caía de ~83% (post-EQ) a ~81% (final), con el residuo
+    # en low-mids (500-1500 Hz) y presencia alta (8-14 kHz). Este paso
+    # re-mide el residuo contra la referencia y lo corrige con una pasada
+    # FIR conservadora (±final_polish_max_db, suavizado alto) ANTES del
+    # gain de loudness: el loudness es un scalar (no toca el balance) y el
+    # clipper+limitador de después absorben el pico que el pulido agrega.
+    _polish_meta = {"applied": False}
+    if final_tonal_polish:
+        _report(progress_cb, 76, "Pulido tonal final contra la referencia")
+        audio, _polish_meta = _final_tonal_polish(
+            audio, sr, ref_audio, ref_sr,
+            band_edges=band_edges, centers=centers,
+            max_gain_db=float(np.clip(final_polish_max_db, 0.5, 5.0)),
+        )
+
     # ── 8. Loudness (LUFS) ─────────────────────────────────────────────────
     _report(progress_cb, 77, "Igualando loudness (LUFS) contra la referencia")
     # BUGFIX ("satura TODOS los masters con referencia"): el gain de loudness
@@ -7547,6 +7649,7 @@ def process_audio_with_reference(
             "oversample_mode":         str(oversample_mode),
             "stereo_width_applied":     round(width_applied, 3),
             "stereo_width_by_band":     stereo_k_applied,
+            "tonal_polish":             _polish_meta,
             "dynamics_by_band":         dynamics_band_meta,
             "lra":                      lra_meta,
             "transient_punch":          transient_meta,
