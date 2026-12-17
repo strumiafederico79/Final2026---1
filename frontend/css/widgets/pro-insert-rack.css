@@ -3,6 +3,13 @@
    Dock bottom o floating window con drag-to-reorder de inserts
    ════════════════════════════════════════════════════════════════ */
 
+/* audit 2026-12 (DEFER, decisión de diseño pendiente): los tokens --pir-*
+   NO están mapeados a --ui-* a propósito. El tema default (neon-tokyo)
+   tiene --ui-accent magenta (#ff2ec4), no cyan: mapear --pir-accent→
+   --ui-accent cambiaría el look del rack, y los ~15 rgba(125,232,255,…)
+   duros del archivo (glows, bordes) harían un mapeo parcial e inconsistente.
+   Si se decide mapear, hacerlo completo (tokens + hex duros) como cambio
+   de diseño explícito, no como refactor. */
 .pro-insert-rack {
   --pir-bg:        rgba(8, 10, 22, 0.92);
   --pir-bg-glass:  rgba(13, 18, 36, 0.75);

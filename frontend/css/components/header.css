@@ -222,16 +222,17 @@
   color: var(--ui-danger);
 }
 
-.auth-admin-btn,
-#admin-panel-btn {
+/* audit 2026-12 (code review): #admin-panel-btn retirado del par — el botón
+   de index.html lleva class .auth-admin-btn + id a la vez, así que el class
+   solo ya lo cubre. */
+.auth-admin-btn {
   border: 1px solid var(--ui-warn-glow);
   background: var(--ui-warn-glow);
   color: var(--ui-warn);
   transition: all .18s ease;
 }
 
-.auth-admin-btn:hover,
-#admin-panel-btn:hover {
+.auth-admin-btn:hover {
   background: var(--ui-warn-glow);
   border-color: var(--ui-warn);
   color: var(--ui-text);

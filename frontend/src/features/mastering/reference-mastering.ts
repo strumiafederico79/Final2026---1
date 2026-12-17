@@ -859,8 +859,10 @@ async function submitReferenceMasterJob(): Promise<void> {
 // audit 2026-12: poller migrado a core/job-poller.ts (single-flight,
 // backoff, deadline y max-failures en el helper; las constants
 // REF_JOB_POLL_* eran iguales a sus defaults). st.referencePollInterval
-// sigue actualizándose vía onTimer — es leída por stopRefPreview, el
-// único consumidor en src (grep 2026-12).
+// sigue actualizándose vía onTimer — tras la migración es write-only
+// (stopRefPreview solo la escribe en null; ningún código la lee); se
+// mantiene fiel por contrato de PublicState (igual que
+// state.masteringPollInterval en mastering-actions.ts).
 
 function startReferencePolling(jobId: string): void {
   const st = lgState();

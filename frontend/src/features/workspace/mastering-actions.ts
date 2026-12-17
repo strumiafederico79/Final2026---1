@@ -465,6 +465,15 @@ document.getElementById('btnStems')?.addEventListener('click', async () => {
 let stemsPollStop: (() => void) | null = null;
 let masteringPollStop: (() => void) | null = null;
 
+// audit 2026-12 (code review): helper contra el Duplicated Code que el
+// code review detectó — el dúo showStatus + re-enable de btnStems se
+// repetía en los 4 callbacks con 4 variantes del mensaje.
+function finishStemsUi(msg: string, kind: UiShowStatusKind): void {
+  showStatus(msg, kind);
+  const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
+  if (btn) btn.disabled = false;
+}
+
 function pollStemsJob(jobId: string): void {
   if (stemsPollStop) stemsPollStop();
   stemsPollStop = createJobPoller({
@@ -478,25 +487,17 @@ function pollStemsJob(jobId: string): void {
     },
     onDone: (job) => {
       const data = job as JobStatus & { stem_analysis?: Record<string, unknown>; available_stems?: string[] };
-      showStatus('Stems listos ✓', 'done');
-      const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
-      if (btn) btn.disabled = false;
+      finishStemsUi('Stems listos ✓', 'done');
       renderStemsPanel(data.stem_analysis || {}, jobId, data.available_stems || []);
     },
     onFailed: (job) => {
-      showStatus('Error: ' + job.error, 'error');
-      const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
-      if (btn) btn.disabled = false;
+      finishStemsUi('Error: ' + job.error, 'error');
     },
     onTimeout: () => {
-      showStatus('Error: se agotó el tiempo de espera del job de stems (10 min).', 'error');
-      const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
-      if (btn) btn.disabled = false;
+      finishStemsUi('Error: se agotó el tiempo de espera del job de stems (10 min).', 'error');
     },
     onGiveUp: () => {
-      showStatus('Error: no se pudo seguir el progreso de los stems (backend/red caída).', 'error');
-      const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
-      if (btn) btn.disabled = false;
+      finishStemsUi('Error: no se pudo seguir el progreso de los stems (backend/red caída).', 'error');
     },
   });
 }

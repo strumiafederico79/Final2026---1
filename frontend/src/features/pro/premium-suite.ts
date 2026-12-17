@@ -2160,6 +2160,19 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       const bar = el('stemSepProgressBar');
       const stage = el('stemSepStageText');
 
+      // audit 2026-12 (code review): data clump (bar, stage, status, btn) —
+      // helpers locales para la repetición entre los callbacks del poller
+      // (progreso ×3, fin ×4).
+      const updateSepProgress = (job: { progress?: number; stage?: string }): void => {
+        const pct = job.progress || 0;
+        if (bar) bar.style.width = `${pct}%`;
+        if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
+      };
+      const finishSepUi = (message: string): void => {
+        if (btn) btn.disabled = false;
+        if (status) status.textContent = message;
+      };
+
       try {
         if (btn) btn.disabled = true;
         if (status) status.textContent = 'Enviando track al backend…';
@@ -2209,39 +2222,29 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
             }
           },
           onProgress: (job) => {
-            const pct = job.progress || 0;
-            if (bar) bar.style.width = `${pct}%`;
-            if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
+            updateSepProgress(job);
           },
           onDone: (job) => {
             // Como el original: la barra/stage se actualizaban también con
             // el payload final antes del estado.
-            const pct = job.progress || 0;
-            if (bar) bar.style.width = `${pct}%`;
-            if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
-            if (btn) btn.disabled = false;
+            updateSepProgress(job);
+            finishSepUi('✓ Stems separados con éxito.');
             // audit 2026-12: el original hacía readDspMetrics(jobRes) sobre
             // la response de /job/{id} — ese endpoint NUNCA emite los
             // headers X-* (verificado en backend/routers/jobs.py:267; solo
             // lo hacen los endpoints DSP/mastering), así que metricsLine
             // era siempre '' y el status siempre caía al string de fallback.
-            if (status) status.textContent = '✓ Stems separados con éxito.';
             if (stage) stage.textContent = '✨ ¡Separación completada! Los stems están listos en el sistema.';
           },
           onFailed: (job) => {
-            const pct = job.progress || 0;
-            if (bar) bar.style.width = `${pct}%`;
-            if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
-            if (btn) btn.disabled = false;
-            if (status) status.textContent = `❌ Error: ${job.error || 'Fallo en la separación'}`;
+            updateSepProgress(job);
+            finishSepUi(`❌ Error: ${job.error || 'Fallo en la separación'}`);
           },
           onTimeout: () => {
-            if (btn) btn.disabled = false;
-            if (status) status.textContent = '❌ Error: se agotó el tiempo de espera del job de stems (10 min).';
+            finishSepUi('❌ Error: se agotó el tiempo de espera del job de stems (10 min).');
           },
           onGiveUp: () => {
-            if (btn) btn.disabled = false;
-            if (status) status.textContent = '❌ Error: no se pudo seguir el progreso de los stems (backend/red caída).';
+            finishSepUi('❌ Error: no se pudo seguir el progreso de los stems (backend/red caída).');
           },
         });
 
