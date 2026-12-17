@@ -19,7 +19,12 @@ type SoundId =
   | 'notification-gentle-bell'
   | 'select-item'
   | 'success-subtle-ping'
-  | 'warning-buzz';
+  | 'warning-buzz'
+  // audit 2026-12 (soundweaver plan): 4 sonidos nuevos del subset de los 52.
+  | 'drawer-open'
+  | 'drawer-close'
+  | 'invalid-thunk'
+  | 'error-sharp-alert';
 
 const SOUNDS: Record<SoundId, { file: string; volume: number }> = {
   'click-crisp-primary': { file: '/sounds/click-crisp-primary.wav', volume: 0.42 },
@@ -34,6 +39,11 @@ const SOUNDS: Record<SoundId, { file: string; volume: number }> = {
   'select-item': { file: '/sounds/select-item.wav', volume: 0.35 },
   'success-subtle-ping': { file: '/sounds/success-subtle-ping.wav', volume: 0.38 },
   'warning-buzz': { file: '/sounds/warning-buzz.wav', volume: 0.42 },
+  // Volúmenes = recommendedVolume del manifiesto (soundweaver v2.0.0).
+  'drawer-open': { file: '/sounds/drawer-open.wav', volume: 0.32 },
+  'drawer-close': { file: '/sounds/drawer-close.wav', volume: 0.3 },
+  'invalid-thunk': { file: '/sounds/invalid-thunk.wav', volume: 0.4 },
+  'error-sharp-alert': { file: '/sounds/error-sharp-alert.wav', volume: 0.45 },
 };
 
 const STORAGE_KEY = 'lgmdm-sfx-prefs';

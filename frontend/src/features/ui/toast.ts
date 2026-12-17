@@ -48,6 +48,7 @@ export class Toast {
     this.container.appendChild(toast);
     if (options.type === 'error') playSound('error-soft-thud');
     else if (options.type === 'warning') playSound('warning-buzz');
+    else if (options.type === 'success') playSound('success-subtle-ping'); // audit 2026-12 (soundweaver plan)
 
     // Animate in
     requestAnimationFrame(() => {

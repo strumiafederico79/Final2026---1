@@ -118,7 +118,7 @@ export function clearResults(): void {
 }
 
 // ── showStatus ────────────────────────────────────────────────
-type StatusType = 'info' | 'success' | 'warning' | 'error' | 'warn' | 'queued' | 'processing' | 'done';
+type StatusType = 'info' | 'success' | 'warning' | 'error' | 'warn' | 'queued' | 'processing' | 'done' | 'critical';
 
 export function showStatus(
   target: string | HTMLElement | null,
@@ -131,6 +131,10 @@ export function showStatus(
   const safeType = (type === 'warn' ? 'warning' : type) as StatusType;
   if (safeType === 'error') playSound('error-soft-thud');
   else if (safeType === 'done') playSound('loading-complete-chord');
+  // audit 2026-12 (soundweaver plan): 'critical' — give-up/timeout de job
+  // (5 fallos seguidos o deadline vencido): el evento más raro y el único
+  // que no arregla reintentar el mismo click.
+  else if (safeType === 'critical') playSound('error-sharp-alert');
 
   const targeted = typeof target === 'string' ? document.getElementById(target) : target;
   if (targeted) {
@@ -210,6 +214,15 @@ export interface ToastOptions {
 }
 
 export function showToast(message: unknown, type: ToastOptions['type'] = 'info', duration = 4000): HTMLDivElement {
+  // audit 2026-12 (soundweaver plan): este es el toast real de la app
+  // (todas las llamadas de la app usan esta función; la clase de
+  // features/ui/toast.ts no tiene call sites). SFX: success = ping sutil,
+  // error = thud (el plan asumía que ya existía; en realidad este camino
+  // era mudo), warning = buzz (paridad con la clase paralela).
+  if (type === 'success') playSound('success-subtle-ping');
+  else if (type === 'error') playSound('error-soft-thud');
+  else if (type === 'warning') playSound('warning-buzz');
+
   const container = ensureToastContainer();
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;

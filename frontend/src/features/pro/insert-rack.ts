@@ -4,6 +4,7 @@ import { lgmdm } from '../../core/lgmdm';
 import { byId } from '../../core/dom';
 import { apiUrl } from '../../core/api';
 import { escapeHtml } from '../../core/ui';
+import { playSound } from '../../core/sound'; // audit 2026-12 (soundweaver plan)
 import { getPrefersReducedMotion } from '../../core/utils';
 import {
   CATALOG,
@@ -1144,6 +1145,8 @@ export const proInsertRack: ProInsertRackApi = {
     const root = byId<HTMLElement>('proInsertRack');
     if (root) resetAll(root);
   },
+  // audit 2026-12 (soundweaver plan): par drawer open/close (el rack es un
+  // panel que se muestra/oculta, no un modal — familia transition).
   open: () => {
     const root = byId<HTMLElement>('proInsertRack') ?? ensureMounted();
     if (root) {
@@ -1151,6 +1154,7 @@ export const proInsertRack: ProInsertRackApi = {
       const headerBtn = byId<HTMLElement>('btnToggleInsertRack');
       if (headerBtn) headerBtn.setAttribute('aria-expanded', 'true');
       persistFromDom();
+      playSound('drawer-open');
     }
   },
   close: () => {
@@ -1160,6 +1164,7 @@ export const proInsertRack: ProInsertRackApi = {
       const headerBtn = byId<HTMLElement>('btnToggleInsertRack');
       if (headerBtn) headerBtn.setAttribute('aria-expanded', 'false');
       persistFromDom();
+      playSound('drawer-close');
     }
   },
   toggle: () => {
@@ -1170,6 +1175,7 @@ export const proInsertRack: ProInsertRackApi = {
       const headerBtn = byId<HTMLElement>('btnToggleInsertRack');
       if (headerBtn) headerBtn.setAttribute('aria-expanded', String(isHidden));
       persistFromDom();
+      playSound(isHidden ? 'drawer-open' : 'drawer-close');
     }
   },
   INSERTS,

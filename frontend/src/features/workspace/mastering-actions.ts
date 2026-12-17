@@ -493,11 +493,14 @@ function pollStemsJob(jobId: string): void {
     onFailed: (job) => {
       finishStemsUi('Error: ' + job.error, 'error');
     },
+    // audit 2026-12 (soundweaver plan): timeout/give-up → 'critical'
+    // (error-sharp-alert): el evento más raro y el único que no arregla
+    // reintentar el mismo click.
     onTimeout: () => {
-      finishStemsUi('Error: se agotó el tiempo de espera del job de stems (10 min).', 'error');
+      finishStemsUi('Error: se agotó el tiempo de espera del job de stems (10 min).', 'critical');
     },
     onGiveUp: () => {
-      finishStemsUi('Error: no se pudo seguir el progreso de los stems (backend/red caída).', 'error');
+      finishStemsUi('Error: no se pudo seguir el progreso de los stems (backend/red caída).', 'critical');
     },
   });
 }

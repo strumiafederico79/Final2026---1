@@ -11,6 +11,7 @@ import { audioEngine } from '../../core/audio-engine';
 import { config } from '../../core/config';
 import { bindOnce, escapeHtml, showToast } from '../../core/ui';
 import { genUUID } from '../../core/utils';
+import { playSound } from '../../core/sound'; // audit 2026-12 (soundweaver plan)
 
 const MAX_FILE_MB = window.LGMDM?.config?.maxFileMb ?? config.maxFileMb;
 const MAX_FILE_BYTES = window.LGMDM?.config?.maxFileBytes ?? MAX_FILE_MB * 1024 * 1024;
@@ -119,6 +120,10 @@ function setFile(f: File, libraryId: string | null = null): void {
   const warn = document.getElementById('fileSizeWarn');
   if (f.size > MAX_FILE_BYTES) {
     if (warn) warn.textContent = `⚠ Archivo de ${(f.size / 1024 / 1024).toFixed(1)} MB — máximo ${MAX_FILE_MB} MB`;
+    // audit 2026-12 (soundweaver plan): drop demasiado grande — "boundary
+    // hit" (el bestContexts literal del manifiesto). El branch de formato
+    // abajo NO suena acá: su toast error ya dispara el thud (no duplicar).
+    playSound('invalid-thunk');
     return;
   }
   if (!ALLOWED_AUDIO_EXT.test(f.name || '')) {
@@ -134,6 +139,9 @@ function setFile(f: File, libraryId: string | null = null): void {
   if (lg.state) lg.state.selectedFile = f;
 
   window.dispatchEvent(new CustomEvent('lgmdm:file-selected', { detail: { name: f.name, libraryId } }));
+  // audit 2026-12 (soundweaver plan): choke point único (drop + input +
+  // Uppy pasan por setFile) → un ping de confirmación por track cargado.
+  playSound('success-subtle-ping');
 
   // Un archivo nuevo invalida el análisis anterior. Evita que Control Room
   // muestre métricas del track previamente seleccionado.
