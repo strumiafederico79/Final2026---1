@@ -18,34 +18,7 @@ interface MsImagerOptions {
   [key: string]: unknown;
 }
 
-interface ThemeColors {
-  good?: string;
-  warn?: string;
-  danger?: string;
-  accent?: string;
-  text?: string;
-  muted?: string;
-  bg?: string;
-}
-
-
-
-function readThemeColors(): ThemeColors | null {
-  const tc = lgmdm().themeColors?.();  if (tc) return tc;
-  if (typeof document === 'undefined') return null;
-  const s = getComputedStyle(document.documentElement);
-  return {
-    good: s.getPropertyValue('--ui-good').trim() || '#45f6b2',
-    warn: s.getPropertyValue('--ui-warn').trim() || '#ffbd4a',
-    danger: s.getPropertyValue('--ui-danger').trim() || '#ff4264',
-    accent: s.getPropertyValue('--ui-accent').trim() || '#23e7ff',
-    text: s.getPropertyValue('--ui-text').trim() || '#f4f7ff',
-    muted: s.getPropertyValue('--ui-muted').trim() || '#8995b0',
-    bg: s.getPropertyValue('--ui-surface').trim() || '#0d1220',
-  };
-}
-
-const PALETTE = readThemeColors();
+const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (state.ts); el fallback getComputedStyle local era código muerto
 
 const COLOR_BG = (PALETTE && PALETTE.bg) || '#0d1020';
 const COLOR_ARC = 'rgba(147,164,255,0.25)';

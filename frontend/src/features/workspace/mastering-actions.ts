@@ -1,6 +1,7 @@
 import { lg, type LgmdmUiSlice } from '../../core/lgmdm';
 import type { ApiClient, DownloadResult } from '../../core/api';
 import { ensureCadenaFragment } from './cadena-fragment';
+import { createJobPoller, type JobStatus } from '../../core/job-poller';
 // features/workspace/mastering-actions.ts — Master, Auto-Mastering IA, Analyze, Advice, Spectrum, Stems, Polling.
 //
 // Carga tras `core/state.ts` (necesita state.selectedFile), `workspace/sliders-ui.ts`
@@ -454,93 +455,50 @@ document.getElementById('btnStems')?.addEventListener('click', async () => {
 }, { signal });
 
 // ── Job polling (single-flight) ────────────────────────────────────────
-// Ambos pollers (stems y mastering) se agendan recursivamente con
-// setTimeout DESPUÉS de completar el await: por construcción nunca hay dos
-// requests en vuelo (antes setInterval(async) solapaba polls lentos/reintentados).
-// Backoff exponencial ante fallos consecutivos (reset al primer éxito) y
-// deadline global: vencido el plazo se trata como error por la vía existente.
-const JOB_POLL_BASE_MS = 1500;
-const JOB_POLL_MAX_MS = 15000;
-const JOB_POLL_REQUEST_TIMEOUT_MS = 5000;
-const JOB_POLL_DEADLINE_MS = 10 * 60 * 1000;
-const JOB_POLL_MAX_FAILURES = 5;
-let masteringPollSeq = 0;
-let stemsPollSeq = 0;
-let stemsPollTimer: number | null = null;
+// audit 2026-12: pollers migrados a core/job-poller.ts (single-flight
+// setTimeout, backoff, deadline y max-failures viven en el helper).
+// Las constants JOB_POLL_* y las vars de módulo masteringPollSeq /
+// stemsPollSeq / stemsPollTimer desaparecieron: el helper tiene su
+// guard interno y el call site solo guarda el stop() del poller activo
+// (mismo contrato que el viejo `seq = ++<x>PollSeq`: un job nuevo
+// invalida el poll anterior, tick en vuelo incluido).
+let stemsPollStop: (() => void) | null = null;
+let masteringPollStop: (() => void) | null = null;
 
 function pollStemsJob(jobId: string): void {
-  const api = requireApi();
-  const seq = ++stemsPollSeq;
-  if (stemsPollTimer) clearTimeout(stemsPollTimer);
-  stemsPollTimer = null;
-  let pollFailures = 0;
-  let timer: number | null = null;
-  const startedAt = Date.now();
-
-  function stopPoll(): void {
-    const isCurrent = seq === stemsPollSeq;
-    if (isCurrent) stemsPollSeq++;
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-    if (isCurrent) stemsPollTimer = null;
-  }
-
-  function schedule(): void {
-    if (seq !== stemsPollSeq) return;
-    const delay = pollFailures === 0
-      ? JOB_POLL_BASE_MS
-      : Math.min(JOB_POLL_BASE_MS * (2 ** pollFailures), JOB_POLL_MAX_MS);
-    timer = window.setTimeout(() => { void tick(); }, delay);
-    stemsPollTimer = timer;
-  }
-
-  async function tick(): Promise<void> {
-    if (seq !== stemsPollSeq) return;
-    if (Date.now() - startedAt >= JOB_POLL_DEADLINE_MS) {
-      stopPoll();
+  if (stemsPollStop) stemsPollStop();
+  stemsPollStop = createJobPoller({
+    jobId,
+    label: 'stems',
+    onProgress: (job) => {
+      if (job.status === 'queued' || job.status === 'processing') {
+        showStatus('Separando stems…', 'processing', job.progress, job.stage);
+      }
+      // unknown: sin UI (comportamiento original: solo seguía agendando).
+    },
+    onDone: (job) => {
+      const data = job as JobStatus & { stem_analysis?: Record<string, unknown>; available_stems?: string[] };
+      showStatus('Stems listos ✓', 'done');
+      const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
+      if (btn) btn.disabled = false;
+      renderStemsPanel(data.stem_analysis || {}, jobId, data.available_stems || []);
+    },
+    onFailed: (job) => {
+      showStatus('Error: ' + job.error, 'error');
+      const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
+      if (btn) btn.disabled = false;
+    },
+    onTimeout: () => {
       showStatus('Error: se agotó el tiempo de espera del job de stems (10 min).', 'error');
       const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
       if (btn) btn.disabled = false;
-      return;
-    }
-    try {
-      const res = await api.client.get(`${api.apiBase()}/job/${jobId}`, { timeoutMs: JOB_POLL_REQUEST_TIMEOUT_MS, maxRetries: 0 });
-      if (seq !== stemsPollSeq) return;
-      pollFailures = 0;
-      const data = await res.json() as { status: string; progress?: number; stage?: string; stem_analysis?: Record<string, unknown>; available_stems?: string[]; error?: string };
-      if (data.status === 'queued' || data.status === 'processing') {
-        showStatus('Separando stems…', 'processing', data.progress, data.stage);
-        schedule();
-      } else if (data.status === 'done') {
-        stopPoll();
-        showStatus('Stems listos ✓', 'done');
-        const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
-        if (btn) btn.disabled = false;
-        renderStemsPanel(data.stem_analysis || {}, jobId, data.available_stems || []);
-      } else if (data.status === 'error' || data.status === 'failed') {
-        stopPoll();
-        showStatus('Error: ' + data.error, 'error');
-        const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
-        if (btn) btn.disabled = false;
-      } else {
-        schedule();
-      }
-    } catch (e) {
-      if (seq !== stemsPollSeq) return;
-      console.debug('Poll stems error:', e);
-      pollFailures++;
-      if (pollFailures >= JOB_POLL_MAX_FAILURES) {
-        stopPoll();
-        showStatus('Error: no se pudo seguir el progreso de los stems (backend/red caída).', 'error');
-        const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
-        if (btn) btn.disabled = false;
-      } else {
-        schedule();
-      }
-    }
-  }
-
-  schedule();
+    },
+    onGiveUp: () => {
+      showStatus('Error: no se pudo seguir el progreso de los stems (backend/red caída).', 'error');
+      const btn = document.getElementById('btnStems') as HTMLButtonElement | null;
+      if (btn) btn.disabled = false;
+    },
+  });
 }
 
 let stemDownloadBound = false;
@@ -604,153 +562,114 @@ function renderStemsPanel(stemAnalysis: Record<string, unknown>, jobId: string, 
 
 // ── Polling del master ────────────────────────────────────────────────
 
+// audit 2026-12: poller migrado a core/job-poller.ts. `state.masteringPollInterval`
+// (campo de PublicState en core/state.ts) sigue actualizándose vía onTimer —
+// grep 2026-12: ningún otro código del src lo lee, pero se mantiene fiel por
+// contrato de estado. Sin onGiveUp a propósito: el comportamiento original
+// detenía el polling en silencio tras 5 fallos (sin showStatus ni botones).
 function startPolling(jobId: string): void {
   const state = lg().state || ({} as NonNullable<ReturnType<typeof lg>['state']>);
   if (!state) return;
-  const seq = ++masteringPollSeq;
-  if (state.masteringPollInterval) clearTimeout(state.masteringPollInterval);
-  const api = requireApi();
-  let pollFailures = 0;
-  let timer: number | null = null;
-  const startedAt = Date.now();
-
-  function stopPoll(): void {
-    const isCurrent = seq === masteringPollSeq;
-    if (isCurrent) masteringPollSeq++;
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-    if (isCurrent) state.masteringPollInterval = null;
-  }
-
-  function schedule(): void {
-    if (seq !== masteringPollSeq) return;
-    const delay = pollFailures === 0
-      ? JOB_POLL_BASE_MS
-      : Math.min(JOB_POLL_BASE_MS * (2 ** pollFailures), JOB_POLL_MAX_MS);
-    timer = window.setTimeout(() => { void tick(); }, delay);
-    state.masteringPollInterval = timer;
-  }
-
-  async function tick(): Promise<void> {
-    if (seq !== masteringPollSeq) return;
-    if (Date.now() - startedAt >= JOB_POLL_DEADLINE_MS) {
-      stopPoll();
-      showStatus('Error: se agotó el tiempo de espera del job de mastering (10 min).', 'error');
-      document.getElementById('btnMaster')?.removeAttribute('disabled');
-      return;
-    }
-    try {
-      const res = await api.client.get(`${api.apiBase()}/job/${jobId}`, { timeoutMs: JOB_POLL_REQUEST_TIMEOUT_MS, maxRetries: 0 });
-      if (seq !== masteringPollSeq) return;
-      pollFailures = 0;
-      const data = await res.json() as {
-        status: string;
-        progress?: number;
-        stage?: string;
-        download_url?: string;
+  if (masteringPollStop) masteringPollStop();
+  masteringPollStop = createJobPoller({
+    jobId,
+    label: 'mastering',
+    onTimer: (id) => { state.masteringPollInterval = id; },
+    onProgress: (job) => {
+      if (job.status === 'queued') {
+        showStatus('En cola…', 'queued', job.progress, job.stage);
+      } else if (job.status === 'processing') {
+        showStatus('Masterizando…', 'processing', job.progress, job.stage);
+      }
+      // unknown: sin UI (comportamiento original: solo seguía agendando).
+    },
+    onDone: (job) => {
+      const api = requireApi();
+      const data = job as JobStatus & {
         analysis_before?: { lufs?: number };
         analysis_after?: { lufs?: number };
         chain_meters?: Record<string, unknown>;
         mix_advice_before?: Record<string, unknown>;
         mix_advice_after?: Record<string, unknown>;
-        error?: string;
       };
-      if (data.status === 'queued') {
-        showStatus('En cola…', 'queued', data.progress, data.stage);
-        schedule();
-      } else if (data.status === 'processing') {
-        showStatus('Masterizando…', 'processing', data.progress, data.stage);
-        schedule();
-      } else if (data.status === 'done') {
-        stopPoll();
-        showStatus('Mastering completado ✓', 'done');
-        document.getElementById('btnMaster')?.removeAttribute('disabled');
-        const finalUrl = `${api.apiBase()}/download/${jobId}`;
-        if (!state.jobs) state.jobs = { mastering: { jobId: null, downloadUrl: null }, reference: { jobId: null, downloadUrl: null } };
-        if (state.jobs) state.jobs.mastering = { ...state.jobs.mastering, downloadUrl: finalUrl };
-        state.downloadUrl = finalUrl;
-        const btn = document.getElementById('btnDownload');
-        if (btn) btn.style.display = 'block';
+      showStatus('Mastering completado ✓', 'done');
+      document.getElementById('btnMaster')?.removeAttribute('disabled');
+      const finalUrl = `${api.apiBase()}/download/${jobId}`;
+      if (!state.jobs) state.jobs = { mastering: { jobId: null, downloadUrl: null }, reference: { jobId: null, downloadUrl: null } };
+      if (state.jobs) state.jobs.mastering = { ...state.jobs.mastering, downloadUrl: finalUrl };
+      state.downloadUrl = finalUrl;
+      const btn = document.getElementById('btnDownload');
+      if (btn) btn.style.display = 'block';
 
-        const abBtn = document.getElementById('btnAB') as HTMLButtonElement | null;
-        if (abBtn && typeof window.setupABPlayer === 'function') {
-          abBtn.style.display = 'block';
-          abBtn.disabled = true;
-          abBtn.textContent = '⏳ Cargando A/B…';
-          api.client.get(state.downloadUrl || '')
-            .then((r) => r.blob())
-            .then((masterBlob) => window.setupABPlayer?.(masterBlob))
-            .then(() => {
-              abBtn.disabled = false;
-              abBtn.textContent = '⚡ A/B';
-            })
-            .catch(() => { abBtn.style.display = 'none'; });
-        }
-        const nameInput = document.getElementById('trackNameInput') as HTMLInputElement | null;
-        if (nameInput) nameInput.style.display = 'block';
-        window.prefillTrackNameFromFile?.();
-        state.downloadFilename = 'mastered.wav';
-        state.activeJobType = 'mastering';
-        if (btn) {
-          ui().bindOnce?.(btn as HTMLElement, 'click', async () => {
-            try {
-              (btn as HTMLButtonElement).disabled = true;
-              const dlUrl = state.downloadUrl || '';
-              const filename = state.downloadFilename || (state.activeJobType === 'reference' ? 'reference-master.wav' : 'mastered.wav');
-              await api.downloadAuthenticated(dlUrl + (window.currentTrackNameParam?.() || ''), { filename });
-            } catch (e) {
-              ui().showToast?.((e as Error).message || 'No se pudo descargar el master.', 'error');
-            } finally {
-              (btn as HTMLButtonElement).disabled = false;
-            }
-          }, 'app-master-download');
-        }
-        const rBtn = document.getElementById('btnReport');
-        if (rBtn) {
-          rBtn.style.display = 'block';
-          ui().bindOnce?.(rBtn as HTMLElement, 'click', () => { void lg().state?.downloadReport?.(jobId); }, 'master-report');
-        }
-        if (data.analysis_before?.lufs != null) {
-          const lufsMeter = lg().eqWaveform?.showLoudnessMeter;
-          lufsMeter?.(data.analysis_after?.lufs ?? data.analysis_before.lufs!);
-        }
-        window.renderAnalysisComparison?.(data.analysis_before || {}, data.analysis_after || {});
-        // F-MB-GR — publicar chain_meters del master al metrics store.
-        const publish = lg().metrics?.publish;
-        if (data.chain_meters && typeof publish === 'function') {
+      const abBtn = document.getElementById('btnAB') as HTMLButtonElement | null;
+      if (abBtn && typeof window.setupABPlayer === 'function') {
+        abBtn.style.display = 'block';
+        abBtn.disabled = true;
+        abBtn.textContent = '⏳ Cargando A/B…';
+        api.client.get(state.downloadUrl || '')
+          .then((r) => r.blob())
+          .then((masterBlob) => window.setupABPlayer?.(masterBlob))
+          .then(() => {
+            abBtn.disabled = false;
+            abBtn.textContent = '⚡ A/B';
+          })
+          .catch(() => { abBtn.style.display = 'none'; });
+      }
+      const nameInput = document.getElementById('trackNameInput') as HTMLInputElement | null;
+      if (nameInput) nameInput.style.display = 'block';
+      window.prefillTrackNameFromFile?.();
+      state.downloadFilename = 'mastered.wav';
+      state.activeJobType = 'mastering';
+      if (btn) {
+        ui().bindOnce?.(btn as HTMLElement, 'click', async () => {
           try {
-            publish({
-              ...(data.analysis_after || {}),
-              chain_meters: data.chain_meters,
-              output_lufs: data.analysis_after?.lufs,
-            }, { source: 'master-done' });
-          } catch (_) {
-            /* ignore */
+            (btn as HTMLButtonElement).disabled = true;
+            const dlUrl = state.downloadUrl || '';
+            const filename = state.downloadFilename || (state.activeJobType === 'reference' ? 'reference-master.wav' : 'mastered.wav');
+            await api.downloadAuthenticated(dlUrl + (window.currentTrackNameParam?.() || ''), { filename });
+          } catch (e) {
+            ui().showToast?.((e as Error).message || 'No se pudo descargar el master.', 'error');
+          } finally {
+            (btn as HTMLButtonElement).disabled = false;
           }
+        }, 'app-master-download');
+      }
+      const rBtn = document.getElementById('btnReport');
+      if (rBtn) {
+        rBtn.style.display = 'block';
+        ui().bindOnce?.(rBtn as HTMLElement, 'click', () => { void lg().state?.downloadReport?.(jobId); }, 'master-report');
+      }
+      if (data.analysis_before?.lufs != null) {
+        const lufsMeter = lg().eqWaveform?.showLoudnessMeter;
+        lufsMeter?.(data.analysis_after?.lufs ?? data.analysis_before.lufs!);
+      }
+      window.renderAnalysisComparison?.(data.analysis_before || {}, data.analysis_after || {});
+      // F-MB-GR — publicar chain_meters del master al metrics store.
+      const publish = lg().metrics?.publish;
+      if (data.chain_meters && typeof publish === 'function') {
+        try {
+          publish({
+            ...(data.analysis_after || {}),
+            chain_meters: data.chain_meters,
+            output_lufs: data.analysis_after?.lufs,
+          }, { source: 'master-done' });
+        } catch (_) {
+          /* ignore */
         }
-        if (data.mix_advice_before) lg().reference?.renderAdvicePanel?.(data.mix_advice_before, 'Evaluación', '— Antes');
-        if (data.mix_advice_after) lg().reference?.renderAdvicePanel?.(data.mix_advice_after, 'Evaluación', '— Después');
-        if (data.analysis_after) lg().ai?.setContext?.({ ...data.analysis_after, mix_advice: data.mix_advice_after });
-      } else if (data.status === 'error' || data.status === 'failed') {
-        stopPoll();
-        showStatus('Error: ' + data.error, 'error');
-        document.getElementById('btnMaster')?.removeAttribute('disabled');
-      } else {
-        schedule();
       }
-    } catch (e) {
-      if (seq !== masteringPollSeq) return;
-      console.debug('Poll error:', e);
-      pollFailures++;
-      if (pollFailures >= JOB_POLL_MAX_FAILURES) {
-        stopPoll();
-      } else {
-        schedule();
-      }
-    }
-  }
-
-  schedule();
+      if (data.mix_advice_before) lg().reference?.renderAdvicePanel?.(data.mix_advice_before, 'Evaluación', '— Antes');
+      if (data.mix_advice_after) lg().reference?.renderAdvicePanel?.(data.mix_advice_after, 'Evaluación', '— Después');
+      if (data.analysis_after) lg().ai?.setContext?.({ ...data.analysis_after, mix_advice: data.mix_advice_after });
+    },
+    onFailed: (job) => {
+      showStatus('Error: ' + job.error, 'error');
+      document.getElementById('btnMaster')?.removeAttribute('disabled');
+    },
+    onTimeout: () => {
+      showStatus('Error: se agotó el tiempo de espera del job de mastering (10 min).', 'error');
+      document.getElementById('btnMaster')?.removeAttribute('disabled');
+    },
+  });
 }
 
 // ── collectMasterParamsObj / applyPresetToUI / activePreset ──────────

@@ -11,6 +11,7 @@ import { escapeHtml, showToast } from '../../core/ui';
 import { closeModal, isModalOpen, openModal } from '../../core/modal-helper';
 import { fitCanvas } from '../../core/utils';
 import { cachedEl } from '../../core/dom';
+import { createJobPoller } from '../../core/job-poller';
 import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes eager en el entrypoint)
 
 (function (global) {
@@ -2168,7 +2169,6 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         fd.append('file', file);
         fd.append('mode', $select('stemSepMode')?.value || 'demucs_4stem');
 
-        const apiBase = window.safeApiBase();
         const res = await apiPostDsp('/stems/separate', fd);
         if (!res.ok) {
           let detail = `HTTP ${res.status}`;
@@ -2182,59 +2182,68 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
 
         if (status) status.textContent = `Job ID: ${jobId.slice(0, 8)}… separando`;
 
-        // Single-flight recursivo (antes setInterval(async): un poll lento
-        // se solapaba con el siguiente). Timeout acotado por request.
-        let pollTimer: ReturnType<typeof setTimeout> | null = null;
-        const stopPoll = (): void => {
-          if (pollTimer !== null) { clearTimeout(pollTimer); _proIntervals.delete(pollTimer); pollTimer = null; }
-        };
-        const schedulePoll = (): void => {
-          pollTimer = setTimeout(() => { void poll(); }, 1500);
-          _proIntervals.add(pollTimer);
-        };
-        const poll = async (): Promise<void> => {
-          // FIX M-NEW-13: todo el callback dentro de try/catch (un json()
-          // fallido no debe quedar como unhandled rejection).
-          try {
-            const apiClient = LGMDM.api?.client;
-            if (!apiClient) throw new Error('api client no disponible');
-            const jobRes = await apiClient.get(`${apiBase}/job/${jobId}`, { timeoutMs: 5000, maxRetries: 0 });
-            if (!jobRes.ok) {
-              stopPoll();
-              if (status) status.textContent = `❌ Error consultando el job: HTTP ${jobRes.status}`;
-              if (btn) btn.disabled = false;
-              return;
+        // audit 2026-12: poller migrado a core/job-poller.ts. Alineación
+        // de comportamiento (mejora, consistente con los otros 3 pollers):
+        // antes era fixed 1500ms sin backoff y abortaba en el primer fallo
+        // (el branch `!jobRes.ok` era de hecho muerto: core/api.ts lanza
+        // ApiError en responses no-OK y caía al catch); ahora tiene backoff
+        // exponencial, 5 fallos máx y deadline de 10 min. El registro en
+        // _proIntervals se mantiene vía onTimer (add en schedule, delete
+        // en stop) para que teardownProFeatures siga cancelando.
+        // audit 2026-12: number (no Timeout de Node): vienen de window.setTimeout
+        // vía onTimer de core/job-poller.
+        const pollTimers = new Set<number>();
+        stemSepPollStop = createJobPoller({
+          jobId,
+          label: 'pro-stemsep',
+          onTimer: (id) => {
+            if (id === null) {
+              pollTimers.forEach((t) => {
+                try { clearTimeout(t); } catch (_) { /* ignore — teardown/best-effort */ }
+                _proIntervals.delete(t);
+              });
+              pollTimers.clear();
+            } else {
+              pollTimers.add(id);
+              _proIntervals.add(id);
             }
-            const jobData = await jobRes.json();
-            const pct = jobData.progress || 0;
+          },
+          onProgress: (job) => {
+            const pct = job.progress || 0;
             if (bar) bar.style.width = `${pct}%`;
-            if (stage) stage.textContent = `${jobData.stage || 'Procesando'} (${pct}%)`;
-
-            if (jobData.status === 'done') {
-              stopPoll();
-              if (btn) btn.disabled = false;
-              const metrics = readDspMetrics(jobRes);
-              const metricsLine = formatDspMetrics(metrics);
-              if (status) status.textContent = metricsLine
-                ? `✓ Stems separados. ${metricsLine}`
-                : '✓ Stems separados con éxito.';
-              if (stage) stage.textContent = '✨ ¡Separación completada! Los stems están listos en el sistema.';
-              return;
-            } else if (jobData.status === 'error' || jobData.status === 'failed') {
-              stopPoll();
-              if (btn) btn.disabled = false;
-              if (status) status.textContent = `❌ Error: ${jobData.error || 'Fallo en la separación'}`;
-              return;
-            }
-          } catch (err) {
-            stopPoll();
+            if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
+          },
+          onDone: (job) => {
+            // Como el original: la barra/stage se actualizaban también con
+            // el payload final antes del estado.
+            const pct = job.progress || 0;
+            if (bar) bar.style.width = `${pct}%`;
+            if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
             if (btn) btn.disabled = false;
-            if (status) status.textContent = `❌ Error: ${(err as Error).message || 'fallo inesperado'}`;
-            return;
-          }
-          schedulePoll();
-        };
-        schedulePoll();
+            // audit 2026-12: el original hacía readDspMetrics(jobRes) sobre
+            // la response de /job/{id} — ese endpoint NUNCA emite los
+            // headers X-* (verificado en backend/routers/jobs.py:267; solo
+            // lo hacen los endpoints DSP/mastering), así que metricsLine
+            // era siempre '' y el status siempre caía al string de fallback.
+            if (status) status.textContent = '✓ Stems separados con éxito.';
+            if (stage) stage.textContent = '✨ ¡Separación completada! Los stems están listos en el sistema.';
+          },
+          onFailed: (job) => {
+            const pct = job.progress || 0;
+            if (bar) bar.style.width = `${pct}%`;
+            if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
+            if (btn) btn.disabled = false;
+            if (status) status.textContent = `❌ Error: ${job.error || 'Fallo en la separación'}`;
+          },
+          onTimeout: () => {
+            if (btn) btn.disabled = false;
+            if (status) status.textContent = '❌ Error: se agotó el tiempo de espera del job de stems (10 min).';
+          },
+          onGiveUp: () => {
+            if (btn) btn.disabled = false;
+            if (status) status.textContent = '❌ Error: no se pudo seguir el progreso de los stems (backend/red caída).';
+          },
+        });
 
       } catch (err) {
         if (status) status.textContent = `❌ Error: ${(err as Error).message}`;
@@ -2282,7 +2291,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   // teardownProFeatures pueda cancelarlos. Antes el pollInterval era local
   // al closure del handler click → no se podía cancelar desde afuera → si
   // el usuario cambiaba de tab mientras el job corría, seguía polleando.
-  const _proIntervals = new Set<ReturnType<typeof setTimeout>>();
+  // audit 2026-12: number (no Timeout de Node): los timers vienen de
+  // window.setTimeout vía onTimer de core/job-poller.
+  const _proIntervals = new Set<number>();
+  // audit 2026-12: stop() del poller de stems activo (core/job-poller).
+  // teardownProFeatures lo invoca: el FIX A8 solo limpiaba el timer
+  // pendiente de _proIntervals, pero un tick en vuelo se re-agendaba
+  // después del teardown; stop() lo invalida también.
+  let stemSepPollStop: (() => void) | null = null;
   function _trackObjectUrl(url: string) {
     _proObjectUrls.add(url);
     return url;
@@ -2299,6 +2315,9 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     _proObjectUrls.clear();
     _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) { /* ignore — teardown/best-effort */ } });
     _proIntervals.clear();
+    // audit 2026-12: stop() del poller de job activo (incluye tick en vuelo).
+    stemSepPollStop?.();
+    stemSepPollStop = null;
     if (_analysisUpdatedHandler) {
       try { window.removeEventListener('analysis-updated', _analysisUpdatedHandler); } catch (_) { /* ignore — teardown/best-effort */ }
       _analysisUpdatedHandler = null;

@@ -416,8 +416,8 @@ async function loadFileBuffer(f: File): Promise<void> {
 
 // ── Referencia (track de referencia para matching) ──────────────────────
 
-const refState = ((window.LGMDM as Record<string, unknown> | undefined)?.state as { reference?: { file: File | null; libraryId: string | null } } | undefined)?.reference
-  || ((window.LGMDM as Record<string, unknown> | undefined)?.state as { reference?: { file: File | null; libraryId: string | null } } | undefined) || { reference: { file: null, libraryId: null } };
+// audit 2026-12: `refState` eliminado — const sin lectores (el init real de
+// `state.reference` es el if/else de abajo, que se queda).
 // Garantizar que `state.reference` exista
 if (!(window.LGMDM as Record<string, unknown> | undefined)?.state) {
   // no debería pasar porque core/state.ts ya monta el state

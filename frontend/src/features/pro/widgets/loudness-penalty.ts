@@ -5,34 +5,7 @@ import { lgmdm } from '../../../core/lgmdm';
 import { apiUrl, buildFormAuthHeaders as buildAuthHeaders, type ApiError } from '../../../core/api';
 import { getPrefersReducedMotion, fitCanvas, setupCanvasResize } from '../../../core/utils';
 
-// ── Theme palette (themeColors() global with CSS-var fallback) ──
-interface ThemePalette {
-  good: string;
-  warn: string;
-  danger: string;
-  accent: string;
-  text: string;
-  muted: string;
-  bg: string;
-}
-
-function readPalette(): ThemePalette | null {
-  const tc = lgmdm().themeColors?.();
-  if (tc) return tc;
-  if (typeof document === 'undefined') return null;
-  const s = getComputedStyle(document.documentElement);
-  return {
-    good: s.getPropertyValue('--ui-good').trim() || '#45f6b2',
-    warn: s.getPropertyValue('--ui-warn').trim() || '#ffbd4a',
-    danger: s.getPropertyValue('--ui-danger').trim() || '#ff4264',
-    accent: s.getPropertyValue('--ui-accent').trim() || '#23e7ff',
-    text: s.getPropertyValue('--ui-text').trim() || '#f4f7ff',
-    muted: s.getPropertyValue('--ui-muted').trim() || '#8995b0',
-    bg: s.getPropertyValue('--ui-surface').trim() || '#0d1220',
-  };
-}
-
-const PALETTE = readPalette();
+const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (state.ts); el fallback getComputedStyle local era código muerto
 const COLOR_GOOD = (PALETTE && PALETTE.good) || '#35f2a3';
 const COLOR_WARN = (PALETTE && PALETTE.warn) || '#ffd84d';
 const COLOR_BAD = (PALETTE && PALETTE.danger) || '#ff5f72';

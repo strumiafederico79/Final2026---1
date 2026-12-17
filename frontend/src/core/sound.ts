@@ -136,9 +136,8 @@ export function playSound(id: SoundId, volumeOverride?: number): void {
   sfx.play(id, volumeOverride);
 }
 
-export function getSfxState(): { muted: boolean; volume: number; enabled: boolean } {
-  return sfx.getState();
-}
+// audit 2026-12: `getSfxState` eliminado — 0 lectores en todo el frontend
+// (src + index.html/login.html) y no estaba en window.LGMDM ni en window.
 
 // ── Controles del header (#sound-toggle-btn + #sound-volume) ───────────
 

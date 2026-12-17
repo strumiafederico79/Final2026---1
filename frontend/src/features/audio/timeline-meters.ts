@@ -291,7 +291,8 @@ window.addEventListener('lgmdm:preview-telemetry', ((e: Event) => {
   if (tl && tl.timeline && tl.timeline.length) {
     timeline = tl.timeline;
     hopMs = tl.hop_ms || 33;
-    console.log('[44-timeline] meters_timeline cargada:', tl.n_blocks, 'bloques, hop=', hopMs, 'ms');
+    // audit 2026-12: console.log → console.debug (convención del archivo; único log suelto del repo)
+    console.debug('[44-timeline] meters_timeline cargada:', tl.n_blocks, 'bloques, hop=', hopMs, 'ms');
   } else {
     // El backend no emite meters_timeline (compute_meters_timeline nunca se
     // implementó): los medidores siguen funcionando con las curvas GR del

@@ -1,6 +1,8 @@
 // params-builder.ts — mastering params assembler
 
-import { byId, requireById } from '../../core/dom';
+// audit 2026-12: `requireById` se importaba sin uso — collect degrada por-campo
+// vía `softEl`/`byId` en vez de abortar (ver `collectMasterParamsObj` abajo).
+import { byId } from '../../core/dom';
 import { isCadenaInjected } from '../workspace/cadena-fragment';
 import { lgmdm } from '../../core/lgmdm';
 import { escapeHtml } from '../../core/ui';
@@ -222,7 +224,7 @@ import { escapeHtml } from '../../core/ui';
         obj.preview_start_sec = 30;
         return obj;
       }
-      // Resiliencia: collect usa ~150 requireById (throw si falta un slider).
+      // Resiliencia: collect usa ~150 lecturas softVal (byId, sin throw).
       // Sin esto, un solo id renombrado abortaba master/preview completos.
       // Degradación: ante el primer faltante se loguea y se devuelve {} —
       // buildParams filtra null/undefined, así que el backend aplica sus

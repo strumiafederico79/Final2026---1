@@ -5,6 +5,7 @@ import { escapeHtml as escapeHtmlCore } from '../../core/ui';
 import { genUUID } from '../../core/utils';
 import { byId, requireById } from '../../core/dom';
 import { lg, lgmdm, type LgmdmApiSlice, type LgmdmUiSlice } from '../../core/lgmdm';
+import { createJobPoller, type JobStatus } from '../../core/job-poller';
 import type { ApiClient } from '../../core/api';
 import type { PublicState } from '../../core/state';
 
@@ -86,10 +87,12 @@ function referenceState(): ReferenceStateObj {
   return st.reference;
 }
 
-// Generación del polling de referencia: se incrementa al (re)iniciar el poll
-// y en stopRefPreview para invalidar un tick en vuelo (que tras su await ya
-// no debe publicar estado ni re-agendarse).
-let referencePollSeq = 0;
+// audit 2026-12: poller migrado a core/job-poller.ts. El `seq` de módulo
+// (referencePollSeq) vivía acá y lo invalidaba stopRefPreview para no
+// publicar estado de un tick en vuelo; ahora el guard es interno al
+// helper y la cancelación va por el stop() del poller activo (mismo
+// contrato: tick en vuelo incluido).
+let referencePollStop: (() => void) | null = null;
 
 function formatParamValue(value: unknown, key: string): string {
   if (typeof value === 'number') {
@@ -550,17 +553,17 @@ async function submitReferenceMasterJob(): Promise<void> {
       try { refWs.close(); } catch (_) { /* ignore */ }
       refWs = null;
     }
-    // FIX A9: limpiar el polling de referencia (ahora single-flight con
-    // setTimeout recursivo). clearTimeout cancela el tick pendiente y el
-    // bump de generación invalida uno en vuelo. Antes no se limpiaba en
-    // stopRefPreview ni en beforeunload → si el job quedaba en
-    // 'processing' indefinido, el interval seguía polleando para siempre.
-    referencePollSeq++;
+    // FIX A9: limpiar el polling de referencia (single-flight con
+    // setTimeout recursivo). Antes no se limpiaba en stopRefPreview ni en
+    // beforeunload → si el job quedaba en 'processing' indefinido, el
+    // interval seguía polleando para siempre.
+    // audit 2026-12: core/job-poller — stop() invalida el tick en vuelo
+    // (lo que hacía el viejo referencePollSeq++) y limpia el timer
+    // pendiente; onTimer(null) deja st.referencePollInterval en null.
+    referencePollStop?.();
+    referencePollStop = null;
     const st = lgState();
-    if (st?.referencePollInterval) {
-      clearTimeout(st.referencePollInterval);
-      st.referencePollInterval = null;
-    }
+    st.referencePollInterval = null;
     refAudioState.playTime = 0;
     const status = byId('rp-status');
     if (status) status.textContent = '';
@@ -853,58 +856,32 @@ async function submitReferenceMasterJob(): Promise<void> {
 });
 
 // ── Polling del job de referencia (single-flight) ─────────────────────
-// setTimeout recursivo DESPUÉS de cada await: nunca hay dos requests en
-// vuelo (antes setInterval(async) solapaba polls lentos/reintentados).
-// Backoff exponencial ante fallos consecutivos (reset al primer éxito) y
-// deadline global: vencido el plazo se trata como error por la vía existente.
-const REF_JOB_POLL_BASE_MS = 1500;
-const REF_JOB_POLL_MAX_MS = 15000;
-const REF_JOB_POLL_REQUEST_TIMEOUT_MS = 5000;
-const REF_JOB_POLL_DEADLINE_MS = 10 * 60 * 1000;
-const REF_JOB_POLL_MAX_FAILURES = 5;
+// audit 2026-12: poller migrado a core/job-poller.ts (single-flight,
+// backoff, deadline y max-failures en el helper; las constants
+// REF_JOB_POLL_* eran iguales a sus defaults). st.referencePollInterval
+// sigue actualizándose vía onTimer — es leída por stopRefPreview, el
+// único consumidor en src (grep 2026-12).
 
 function startReferencePolling(jobId: string): void {
   const st = lgState();
-  const seq = ++referencePollSeq;
-  if (st.referencePollInterval) clearTimeout(st.referencePollInterval);
-  let pollFailures = 0;
-  let timer: number | null = null;
-  const startedAt = Date.now();
-
-  function stopPoll(): void {
-    const isCurrent = seq === referencePollSeq;
-    if (isCurrent) referencePollSeq++;
-    if (timer !== null) clearTimeout(timer);
-    timer = null;
-    if (isCurrent) st.referencePollInterval = null;
-  }
-
-  function schedule(): void {
-    if (seq !== referencePollSeq) return;
-    const delay = pollFailures === 0
-      ? REF_JOB_POLL_BASE_MS
-      : Math.min(REF_JOB_POLL_BASE_MS * (2 ** pollFailures), REF_JOB_POLL_MAX_MS);
-    timer = window.setTimeout(() => { void tick(); }, delay);
-    st.referencePollInterval = timer;
-  }
-
-  async function tick(): Promise<void> {
-    if (seq !== referencePollSeq) return;
-    if (Date.now() - startedAt >= REF_JOB_POLL_DEADLINE_MS) {
-      stopPoll();
-      lgUi().showStatus?.(null, 'Error: se agotó el tiempo de espera del job de referencia (10 min).', 'error');
-      reqButton('btnMasterRef', '08-reference-mastering').disabled = false;
-      return;
-    }
-    try {
+  // Un job de referencia nuevo invalida el poll anterior (mismo contrato
+  // que el viejo `seq = ++referencePollSeq`).
+  if (referencePollStop) referencePollStop();
+  referencePollStop = createJobPoller({
+    jobId,
+    label: 'reference',
+    onTimer: (id) => { st.referencePollInterval = id; },
+    onProgress: (job) => {
+      if (job.status === 'queued') {
+        lgUi().showStatus?.(null, 'En cola…', 'queued', job.progress, job.stage);
+      } else if (job.status === 'processing') {
+        lgUi().showStatus?.(null, 'Masterizando por referencia…', 'processing', job.progress, job.stage);
+      }
+      // unknown: sin UI (comportamiento original: solo seguía agendando).
+    },
+    onDone: (job) => {
       const api = lgApi();
-      const res = await api.client.get(`${api.apiBase()}/job/${jobId}`, { timeoutMs: REF_JOB_POLL_REQUEST_TIMEOUT_MS, maxRetries: 0 });
-      if (seq !== referencePollSeq) return;
-      pollFailures = 0;
-      const data = await res.json() as {
-        status: string;
-        progress?: number;
-        stage?: string;
+      const data = job as JobStatus & {
         reference_match?: Record<string, unknown>;
         analysis_reference?: Record<string, unknown>;
         analysis_before?: { lufs?: number };
@@ -912,128 +889,112 @@ function startReferencePolling(jobId: string): void {
         // n_fft} (spectrum_analysis_fft), no un array — tipado antes como number[].
         analysis_after?: { lufs?: number; fft_spectrum?: { frequencies_hz?: number[]; magnitudes_db?: number[]; n_fft?: number } };
         mix_advice_after?: Record<string, unknown>;
-        error?: string;
       };
-      if (data.status === 'queued') {
-        lgUi().showStatus?.(null, 'En cola…', 'queued', data.progress, data.stage);
-        schedule();
-      } else if (data.status === 'processing') {
-        lgUi().showStatus?.(null, 'Masterizando por referencia…', 'processing', data.progress, data.stage);
-        schedule();
-      } else if (data.status === 'done') {
-        stopPoll();
-        lgUi().showStatus?.(null, 'Masterizado por referencia ✓', 'done');
-        reqButton('btnMasterRef', '08-reference-mastering').disabled = false;
-        const refUrl = `${api.apiBase()}/download/${jobId}`;
-        if (!st.jobs) (st as { jobs: { mastering: Record<string, unknown>; reference: Record<string, unknown> } }).jobs = { mastering: {}, reference: {} };
-        const jobs = st.jobs;
-        if (!jobs) return;
-        if (!jobs.reference) jobs.reference = { jobId: null, downloadUrl: null };
-        jobs.reference.downloadUrl = refUrl;
-        st.downloadUrl = refUrl;
-        const btn = reqButton('btnDownload', '08-reference-mastering');
-        btn.style.display = 'block';
-        const nameInput = reqInput('trackNameInput', '08-reference-mastering');
-        nameInput.style.display = 'block';
-        window.prefillTrackNameFromFile?.();
-        st.downloadFilename = 'reference-master.wav';
-        st.activeJobType = 'reference';
-        if (btn) {
-          lgUi().bindOnce?.(btn, 'click', async () => {
-            try {
-              btn.disabled = true;
-              const dlUrl = st.downloadUrl || '';
-              const filename = st.downloadFilename || (st.activeJobType === 'reference' ? 'reference-master.wav' : 'mastered.wav');
-              await api.downloadAuthenticated?.(dlUrl + (window.currentTrackNameParam?.() || ''), { filename });
-            } catch (e) {
-              lg().errors?.handleClientError?.(e, 'No se pudo descargar el master de referencia.', { context: 'reference-download' });
-            } finally {
-              btn.disabled = false;
-            }
-          }, 'app-master-download');
-        }
-
-        let abBtn = document.getElementById('btnRefAB') as HTMLButtonElement | null;
-        if (!abBtn) {
-          abBtn = document.createElement('button');
-          abBtn.id = 'btnRefAB';
-          abBtn.className = 'btn';
-          abBtn.classList.add('multi-ref-ab-btn');
-          abBtn.textContent = '⇄ A/B Original vs Master';
-          btn.parentElement?.insertBefore(abBtn, btn.nextSibling);
-        }
-        abBtn.style.display = 'block';
-        const btnEl = abBtn;
-        if (!abBtn.dataset.refAbWired) {
-          abBtn.dataset.refAbWired = 'true';
-          abBtn.addEventListener('click', async () => {
-            btnEl.disabled = true;
-            btnEl.textContent = 'Cargando master…';
-            try {
-              const resp = await api.client.get(st.downloadUrl || '');
-              if (!resp.ok) throw new Error('Error descargando master');
-              const masterBlob = await resp.blob();
-              if (typeof window.setupABPlayer === 'function') {
-                await window.setupABPlayer(masterBlob);
-                const wrap = reqInput('previewAudioWrap', '08-reference-mastering');
-                if (wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                btnEl.textContent = '⇄ A/B activo (ver preview arriba)';
-              } else {
-                throw new Error('No se pudo preparar el A/B autenticado.');
-              }
-            } catch (e) {
-              btnEl.textContent = '⚠ Reintentar A/B';
-              btnEl.disabled = false;
-              console.debug('A/B error:', e);
-              lgUi().showToast?.((e as Error).message || 'Error al cargar master', 'error');
-            }
-          });
-        }
-
-        const rBtn = reqButton('btnReport', '08-reference-mastering');
-        rBtn.style.display = 'block';
-        rBtn.addEventListener('click', () => { void window.downloadReport?.(jobId); });
-        if (data.analysis_before?.lufs != null) {
-          const lufs = data.analysis_after?.lufs ?? data.analysis_before.lufs!;
-          window.showLoudnessMeter?.(lufs);
-        }
-        if (data.reference_match) {
-          renderReferenceMatch(data.reference_match, data.analysis_reference || {}, data.analysis_after || {});
-        }
-        window.renderAnalysisComparison?.(data.analysis_before || {}, data.analysis_after || {});
-        if (data.analysis_reference?.fft_spectrum && data.analysis_after?.fft_spectrum) {
-          (window.renderFFT as ((s: Array<{ label: string; data: unknown; color?: string }>) => void) | undefined)?.([
-            { label: 'Referencia', data: data.analysis_reference.fft_spectrum, color: 'var(--ui-accent-2)' },
-            { label: 'Resultado', data: data.analysis_after.fft_spectrum, color: 'var(--ui-warn)' },
-          ]);
-        }
-        if (data.mix_advice_after) {
-          window.renderAdvicePanel?.(data.mix_advice_after as Record<string, unknown>, 'Evaluación', '— Resultado');
-        }
-        if (data.analysis_after) {
-          lg().ai?.setContext?.({ ...data.analysis_after, mix_advice: data.mix_advice_after });
-        }
-      } else if (data.status === 'error' || data.status === 'failed') {
-        stopPoll();
-        lgUi().showStatus?.(null, 'Error: ' + data.error, 'error');
-        reqButton('btnMasterRef', '08-reference-mastering').disabled = false;
-      } else {
-        schedule();
+      lgUi().showStatus?.(null, 'Masterizado por referencia ✓', 'done');
+      reqButton('btnMasterRef', '08-reference-mastering').disabled = false;
+      const refUrl = `${api.apiBase()}/download/${jobId}`;
+      if (!st.jobs) (st as { jobs: { mastering: Record<string, unknown>; reference: Record<string, unknown> } }).jobs = { mastering: {}, reference: {} };
+      const jobs = st.jobs;
+      if (!jobs) return;
+      if (!jobs.reference) jobs.reference = { jobId: null, downloadUrl: null };
+      jobs.reference.downloadUrl = refUrl;
+      st.downloadUrl = refUrl;
+      const btn = reqButton('btnDownload', '08-reference-mastering');
+      btn.style.display = 'block';
+      const nameInput = reqInput('trackNameInput', '08-reference-mastering');
+      nameInput.style.display = 'block';
+      window.prefillTrackNameFromFile?.();
+      st.downloadFilename = 'reference-master.wav';
+      st.activeJobType = 'reference';
+      if (btn) {
+        lgUi().bindOnce?.(btn, 'click', async () => {
+          try {
+            btn.disabled = true;
+            const dlUrl = st.downloadUrl || '';
+            const filename = st.downloadFilename || (st.activeJobType === 'reference' ? 'reference-master.wav' : 'mastered.wav');
+            await api.downloadAuthenticated?.(dlUrl + (window.currentTrackNameParam?.() || ''), { filename });
+          } catch (e) {
+            lg().errors?.handleClientError?.(e, 'No se pudo descargar el master de referencia.', { context: 'reference-download' });
+          } finally {
+            btn.disabled = false;
+          }
+        }, 'app-master-download');
       }
-    } catch (e) {
-      if (seq !== referencePollSeq) return;
-      console.debug('Poll error (referencia):', e);
-      pollFailures++;
-      if (pollFailures >= REF_JOB_POLL_MAX_FAILURES) {
-        stopPoll();
-        console.debug('Polling de referencia abortado tras 5 fallos');
-      } else {
-        schedule();
-      }
-    }
-  }
 
-  schedule();
+      let abBtn = document.getElementById('btnRefAB') as HTMLButtonElement | null;
+      if (!abBtn) {
+        abBtn = document.createElement('button');
+        abBtn.id = 'btnRefAB';
+        abBtn.className = 'btn';
+        abBtn.classList.add('multi-ref-ab-btn');
+        abBtn.textContent = '⇄ A/B Original vs Master';
+        btn.parentElement?.insertBefore(abBtn, btn.nextSibling);
+      }
+      abBtn.style.display = 'block';
+      const btnEl = abBtn;
+      if (!abBtn.dataset.refAbWired) {
+        abBtn.dataset.refAbWired = 'true';
+        abBtn.addEventListener('click', async () => {
+          btnEl.disabled = true;
+          btnEl.textContent = 'Cargando master…';
+          try {
+            const resp = await api.client.get(st.downloadUrl || '');
+            if (!resp.ok) throw new Error('Error descargando master');
+            const masterBlob = await resp.blob();
+            if (typeof window.setupABPlayer === 'function') {
+              await window.setupABPlayer(masterBlob);
+              const wrap = reqInput('previewAudioWrap', '08-reference-mastering');
+              if (wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              btnEl.textContent = '⇄ A/B activo (ver preview arriba)';
+            } else {
+              throw new Error('No se pudo preparar el A/B autenticado.');
+            }
+          } catch (e) {
+            btnEl.textContent = '⚠ Reintentar A/B';
+            btnEl.disabled = false;
+            console.debug('A/B error:', e);
+            lgUi().showToast?.((e as Error).message || 'Error al cargar master', 'error');
+          }
+        });
+      }
+
+      const rBtn = reqButton('btnReport', '08-reference-mastering');
+      rBtn.style.display = 'block';
+      rBtn.addEventListener('click', () => { void window.downloadReport?.(jobId); });
+      if (data.analysis_before?.lufs != null) {
+        const lufs = data.analysis_after?.lufs ?? data.analysis_before.lufs!;
+        window.showLoudnessMeter?.(lufs);
+      }
+      if (data.reference_match) {
+        renderReferenceMatch(data.reference_match, data.analysis_reference || {}, data.analysis_after || {});
+      }
+      window.renderAnalysisComparison?.(data.analysis_before || {}, data.analysis_after || {});
+      if (data.analysis_reference?.fft_spectrum && data.analysis_after?.fft_spectrum) {
+        (window.renderFFT as ((s: Array<{ label: string; data: unknown; color?: string }>) => void) | undefined)?.([
+          { label: 'Referencia', data: data.analysis_reference.fft_spectrum, color: 'var(--ui-accent-2)' },
+          { label: 'Resultado', data: data.analysis_after.fft_spectrum, color: 'var(--ui-warn)' },
+        ]);
+      }
+      if (data.mix_advice_after) {
+        window.renderAdvicePanel?.(data.mix_advice_after as Record<string, unknown>, 'Evaluación', '— Resultado');
+      }
+      if (data.analysis_after) {
+        lg().ai?.setContext?.({ ...data.analysis_after, mix_advice: data.mix_advice_after });
+      }
+    },
+    onFailed: (job) => {
+      lgUi().showStatus?.(null, 'Error: ' + job.error, 'error');
+      reqButton('btnMasterRef', '08-reference-mastering').disabled = false;
+    },
+    onTimeout: () => {
+      lgUi().showStatus?.(null, 'Error: se agotó el tiempo de espera del job de referencia (10 min).', 'error');
+      reqButton('btnMasterRef', '08-reference-mastering').disabled = false;
+    },
+    onGiveUp: () => {
+      // Comportamiento original: solo debug log (sin showStatus ni botones).
+      console.debug('Polling de referencia abortado tras 5 fallos');
+    },
+  });
 }
 
 // ── Render del match con referencia ──────────────────────────────────

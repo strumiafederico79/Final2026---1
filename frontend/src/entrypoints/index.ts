@@ -34,7 +34,10 @@ import './../../css/layout/responsive.css';
 // pro-widgets-v2.css: lo importa premium-suite.ts (chunk lazy) — solo se usa
 // cuando la suite/widgets están cargados.
 
-import { validateSession, getSession, validateSessionDetailed } from '../features/auth/session';
+// audit 2026-12: `validateSession` y `getSession` se importaban sin uso real
+// (el único reader era `validateSessionDetailed`); `getSession` se eliminó
+// de features/auth/session.ts al quedar sin callers.
+import { validateSessionDetailed } from '../features/auth/session';
 import { USER_KEY } from '../core/api';
 import { lg } from '../core/lgmdm';
 import '../core/compat'; // browser compat check (wall si Chrome<108/Firefox<108/Opera<94) — must load FIRST
@@ -154,8 +157,8 @@ if (premiumBtn) {
 import '../core/keyboard-shortcuts';
 
 // WT1: ?mockauth=1 short-circuits auth for frontend-only smoke testing
-// (no backend). Injects a fake session into sessionStorage before boot() so
-// getSession() returns a mock user and validateSession() is skipped.
+// (no backend). Inyecta un perfil falso en sessionStorage antes de boot()
+// para que la sesión cacheada exista; boot() salta la validación vía _mockAuth.
 // Uso: abrí la consola con `index.html?mockauth=1` cuando el backend no está.
 //
 // CRIT-X1 (audit): this IIFE must NEVER ship to production. Vite replaces

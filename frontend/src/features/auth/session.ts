@@ -17,27 +17,17 @@ export interface Session {
   user: AuthUser;
 }
 
-let cached: Session | null = null;
-
-function readUser(): AuthUser | null {
-  try {
-    const raw = sessionStorage.getItem(USER_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AuthUser;
-    if (!parsed || typeof parsed !== 'object' || !parsed.id || !parsed.email) return null;
-    return parsed;
-  } catch {
-    try { sessionStorage.removeItem(USER_KEY); } catch { /* ignore */ }
-    return null;
-  }
-}
+// audit 2026-12: `readUser`/`getSession` y la caché `cached` eliminados —
+// 0 lectores en todo el frontend (src + index.html/login.html): el único
+// import era en entrypoints/index.ts, ya retirado. Con `getSession` fuera,
+// `cached` quedó write-only. El perfil cacheado lo leen directamente
+// `hasSessionUser` (core/api) y los modules que usan USER_KEY.
 
 export function saveSession(user: AuthUser): void {
   try {
     sessionStorage.setItem(USER_KEY, JSON.stringify(user));
     // Purga defensiva: builds anteriores guardaban el JWT acá (CRIT-X2).
     try { sessionStorage.removeItem(LEGACY_TOKEN_KEY); } catch { /* ignore */ }
-    cached = { user };
   } catch (err) {
     console.error('[session] saveSession failed:', err);
   }
@@ -48,7 +38,6 @@ export function clearSession(): void {
     sessionStorage.removeItem(USER_KEY);
     sessionStorage.removeItem(LEGACY_TOKEN_KEY);
   } catch { /* ignore */ }
-  cached = null;
 }
 
 /**
@@ -56,15 +45,6 @@ export function clearSession(): void {
  * viejo watchdog `clearSessionOnXss` (escaneo de innerHTML c/5s) quedó sin
  * objeto y se eliminó. El token solo existe en la cookie HttpOnly.
  */
-
-
-export function getSession(): Session | null {
-  if (cached) return cached;
-  const user = readUser();
-  if (!user) return null;
-  cached = { user };
-  return cached;
-}
 
 /**
  * Validate the current session against `/auth/me`.
