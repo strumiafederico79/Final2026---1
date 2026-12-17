@@ -104,8 +104,7 @@
         cursor: pointer;
         transition: background 0.12s, border-color 0.12s, color 0.12s;
       }
-      /* audit 2026-12: .ab-btn.active-a/.active-b/.ab-label eliminados
-         (clases inexistentes; vive .lgjs-ab-label) */
+      /* audit 2026-12: .ab-btn.active-a/.active-b/.ab-label eliminados (inexistentes; vive .lgjs-ab-label) */
       .lgjs-ab-label {
         font-family: var(--mono);
         font-size: var(--text-xs);

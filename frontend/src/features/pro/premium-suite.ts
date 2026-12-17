@@ -2160,9 +2160,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       const bar = el('stemSepProgressBar');
       const stage = el('stemSepStageText');
 
-      // audit 2026-12 (code review): data clump (bar, stage, status, btn) —
-      // helpers locales para la repetición entre los callbacks del poller
-      // (progreso ×3, fin ×4).
+      // audit 2026-12: helpers contra la repetición en los callbacks del poller.
       const updateSepProgress = (job: { progress?: number; stage?: string }): void => {
         const pct = job.progress || 0;
         if (bar) bar.style.width = `${pct}%`;
@@ -2195,16 +2193,9 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
 
         if (status) status.textContent = `Job ID: ${jobId.slice(0, 8)}… separando`;
 
-        // audit 2026-12: poller migrado a core/job-poller.ts. Alineación
-        // de comportamiento (mejora, consistente con los otros 3 pollers):
-        // antes era fixed 1500ms sin backoff y abortaba en el primer fallo
-        // (el branch `!jobRes.ok` era de hecho muerto: core/api.ts lanza
-        // ApiError en responses no-OK y caía al catch); ahora tiene backoff
-        // exponencial, 5 fallos máx y deadline de 10 min. El registro en
-        // _proIntervals se mantiene vía onTimer (add en schedule, delete
-        // en stop) para que teardownProFeatures siga cancelando.
-        // audit 2026-12: number (no Timeout de Node): vienen de window.setTimeout
-        // vía onTimer de core/job-poller.
+        // audit 2026-12: poller en core/job-poller.ts, alineado con los otros 3
+        // (backoff, 5 fallos máx, deadline 10 min). pollTimers = IDs de
+        // window.setTimeout vía onTimer (number, no Timeout de Node).
         const pollTimers = new Set<number>();
         stemSepPollStop = createJobPoller({
           jobId,
@@ -2229,11 +2220,8 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
             // el payload final antes del estado.
             updateSepProgress(job);
             finishSepUi('✓ Stems separados con éxito.');
-            // audit 2026-12: el original hacía readDspMetrics(jobRes) sobre
-            // la response de /job/{id} — ese endpoint NUNCA emite los
-            // headers X-* (verificado en backend/routers/jobs.py:267; solo
-            // lo hacen los endpoints DSP/mastering), así que metricsLine
-            // era siempre '' y el status siempre caía al string de fallback.
+            // audit 2026-12: el readDspMetrics original era muerto — /job/{id}
+            // nunca emite los headers X-* (solo lo hacen los endpoints DSP).
             if (stage) stage.textContent = '✨ ¡Separación completada! Los stems están listos en el sistema.';
           },
           onFailed: (job) => {
@@ -2290,17 +2278,10 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   // C6 — Track Object URLs creados por tabs DSP / setupABCompare para
   // revocarlos en teardownProFeatures() y evitar leaks de memoria.
   const _proObjectUrls = new Set<string>();
-  // FIX A8: registry de intervals activos (stemsep polling, etc.) para que
-  // teardownProFeatures pueda cancelarlos. Antes el pollInterval era local
-  // al closure del handler click → no se podía cancelar desde afuera → si
-  // el usuario cambiaba de tab mientras el job corría, seguía polleando.
-  // audit 2026-12: number (no Timeout de Node): los timers vienen de
-  // window.setTimeout vía onTimer de core/job-poller.
+  // FIX A8: registry de intervals activos para que teardownProFeatures
+  // pueda cancelarlos (audit 2026-12: IDs de window.setTimeout vía onTimer).
   const _proIntervals = new Set<number>();
-  // audit 2026-12: stop() del poller de stems activo (core/job-poller).
-  // teardownProFeatures lo invoca: el FIX A8 solo limpiaba el timer
-  // pendiente de _proIntervals, pero un tick en vuelo se re-agendaba
-  // después del teardown; stop() lo invalida también.
+  // audit 2026-12: stop() también invalida un tick en vuelo (leak del FIX A8).
   let stemSepPollStop: (() => void) | null = null;
   function _trackObjectUrl(url: string) {
     _proObjectUrls.add(url);
@@ -2318,8 +2299,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     _proObjectUrls.clear();
     _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) { /* ignore — teardown/best-effort */ } });
     _proIntervals.clear();
-    // audit 2026-12: stop() del poller de job activo (incluye tick en vuelo).
-    stemSepPollStop?.();
+    stemSepPollStop?.(); // audit 2026-12: stop() del poller activo (incluye tick en vuelo)
     stemSepPollStop = null;
     if (_analysisUpdatedHandler) {
       try { window.removeEventListener('analysis-updated', _analysisUpdatedHandler); } catch (_) { /* ignore — teardown/best-effort */ }

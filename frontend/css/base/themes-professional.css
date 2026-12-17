@@ -47,8 +47,7 @@
    ════════════════════════════════════════════════════════════════════════ */
 
 :root {
-  color-scheme: dark; /* audit 2026-12: movido desde lgmdm.css (el :root fijo
-    rompía los controles nativos del tema light, que define light abajo) */
+  color-scheme: dark; /* audit 2026-12: movido desde lgmdm.css (rompía los controles del tema light) */
   --ui-bg: #0a0812;
   --ui-surface: #120e22;
   --ui-surface-2: #1a1433;
@@ -91,8 +90,7 @@
    Theme presets
    ───────────────────────────────────────────────────────────── */
 /* Legacy utility themes remain usable, but inherit the new semantic system.
-   audit 2026-12: alternativas .theme-* eliminadas (el switcher solo usa
-   data-theme — src/features/theme/switcher.ts). */
+   audit 2026-12: alternativas .theme-* eliminadas (el switcher solo usa data-theme). */
 :root[data-theme="dark"] {
   --ui-bg: #0d1117;
   --ui-surface: #131922;

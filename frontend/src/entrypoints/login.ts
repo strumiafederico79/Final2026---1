@@ -7,6 +7,5 @@ import './../../css/components/auth.css';
 import './../../css/components/toast.css';
 
 import { initLoginPage } from '../features/auth/login';
-import '../features/ui/toast';
 
 initLoginPage();

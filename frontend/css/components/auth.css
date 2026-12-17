@@ -12,8 +12,7 @@
   margin: auto;
 }
 
-/* audit 2026-12: los hex hardcodeados pasaron a tokens --ui-* — el login
-   ahora responde a los 5 temas (antes quedaba fijo en paleta navy/cyan). */
+/* audit 2026-12: hex → tokens --ui-* — el login ahora sigue los 5 temas */
 .auth-card {
   background: linear-gradient(145deg,
     color-mix(in srgb, var(--ui-surface-2) 95%, transparent),

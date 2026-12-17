@@ -18,7 +18,7 @@ interface MsImagerOptions {
   [key: string]: unknown;
 }
 
-const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (state.ts); el fallback getComputedStyle local era código muerto
+const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (el fallback local era muerto)
 
 const COLOR_BG = (PALETTE && PALETTE.bg) || '#0d1020';
 const COLOR_ARC = 'rgba(147,164,255,0.25)';

@@ -110,8 +110,7 @@
   grid-template-columns: minmax(0, 1.75fr) minmax(260px, 0.85fr);
   gap: var(--space-3);
 }
-/* audit 2026-12: el colapso a 1fr vive en responsive.css (≤959px), que carga
-   después; esta media query duplicada se eliminó. */
+/* audit 2026-12: media query duplicada eliminada (el colapso a 1fr vive en responsive.css) */
 .lg-wave-panel {
   background: var(--ui-panel-strong);
   border: 1px solid var(--ui-border);
@@ -389,9 +388,7 @@
 /* ── Compact utility ── */
 .compact { font-size: var(--text-md); }
 
-/* audit 2026-12: .brand-lockup/.brand-copy/.brand-subtitle/.header-btn--wide
-   vivían también aquí (duplicados de header.css, la autoridad del header).
-   Consolidados en header.css — se eliminaron estas copias. */
+/* audit 2026-12: .brand-lockup/.brand-copy/.brand-subtitle/.header-btn--wide eliminados (duplicados de header.css) */
 
 /* ── Mixer channels (mxr-*) ── */
 .mxr-channel {
@@ -556,8 +553,7 @@
   cursor: pointer;
 }
 
-/* audit 2026-12: .system-chip/.system-dot/.logo-mark consolidados en
-   header.css (geometría + fuente) — el skin sigue repintando background/glow. */
+/* audit 2026-12: .system-chip/.system-dot/.logo-mark en header.css; el skin sigue repintando bg/glow */
 
 /* ── Limiter stage chip (mastering chain visualization) ── */
 .limiter {

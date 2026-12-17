@@ -1,7 +1,6 @@
 // params-builder.ts — mastering params assembler
 
-// audit 2026-12: `requireById` se importaba sin uso — collect degrada por-campo
-// vía `softEl`/`byId` en vez de abortar (ver `collectMasterParamsObj` abajo).
+// audit 2026-12: `requireById` se importaba sin uso (collect degrada vía softEl).
 import { byId } from '../../core/dom';
 import { isCadenaInjected } from '../workspace/cadena-fragment';
 import { lgmdm } from '../../core/lgmdm';

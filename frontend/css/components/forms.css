@@ -105,8 +105,7 @@
         display: flex;
         justify-content: center;
       }
-      /* audit 2026-12: .uppy-FileInput-container/-btn eliminados (Uppy no
-         está en el proyecto; el picker vivo es .uppy-picker propio) */
+      /* audit 2026-12: .uppy-FileInput-container/-btn eliminados (Uppy no está en el proyecto) */
 
       /* ═══════════════════════════════════════════════════════════
    SELECT

@@ -1956,10 +1956,9 @@ input[type="range"]:active::-moz-range-thumb {
   color: #F4F1EA;
 }
 
-/* Floating DAW Pro Insert Rack — audit 2026-12: el bloque legacy (~85 líneas)
-   era copia muerta de widgets/pro-insert-rack.css (que carga DESPUÉS y gana
-   en todas las propiedades compartidas). Solo quedan las propiedades que el
-   skin aporta realmente (fuente mono + glow cyan); el resto era código muerto. */
+/* Floating DAW Pro Insert Rack — audit 2026-12: el bloque legacy (~85 líneas) era
+   copia muerta de widgets/pro-insert-rack.css (carga después y gana); solo quedan
+   fuente mono + glow cyan. */
 .pir-title {
   font-family: var(--mono);
   color: #00f0ff;

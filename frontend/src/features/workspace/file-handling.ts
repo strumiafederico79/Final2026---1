@@ -120,9 +120,8 @@ function setFile(f: File, libraryId: string | null = null): void {
   const warn = document.getElementById('fileSizeWarn');
   if (f.size > MAX_FILE_BYTES) {
     if (warn) warn.textContent = `⚠ Archivo de ${(f.size / 1024 / 1024).toFixed(1)} MB — máximo ${MAX_FILE_MB} MB`;
-    // audit 2026-12 (soundweaver plan): drop demasiado grande — "boundary
-    // hit" (el bestContexts literal del manifiesto). El branch de formato
-    // abajo NO suena acá: su toast error ya dispara el thud (no duplicar).
+    // audit 2026-12 (soundweaver): drop oversized; el branch de formato abajo
+    // NO suena acá (su toast error ya dispara el thud — no duplicar).
     playSound('invalid-thunk');
     return;
   }
@@ -139,8 +138,7 @@ function setFile(f: File, libraryId: string | null = null): void {
   if (lg.state) lg.state.selectedFile = f;
 
   window.dispatchEvent(new CustomEvent('lgmdm:file-selected', { detail: { name: f.name, libraryId } }));
-  // audit 2026-12 (soundweaver plan): choke point único (drop + input +
-  // Uppy pasan por setFile) → un ping de confirmación por track cargado.
+  // audit 2026-12 (soundweaver): choke point único (drop+input+Uppy) → ping.
   playSound('success-subtle-ping');
 
   // Un archivo nuevo invalida el análisis anterior. Evita que Control Room
@@ -424,15 +422,12 @@ async function loadFileBuffer(f: File): Promise<void> {
 
 // ── Referencia (track de referencia para matching) ──────────────────────
 
-// audit 2026-12: `refState` eliminado — const sin lectores (el init real de
-// `state.reference` es el if/else de abajo, que se queda).
-// Garantizar que `state.reference` exista
-if (!(window.LGMDM as Record<string, unknown> | undefined)?.state) {
-  // no debería pasar porque core/state.ts ya monta el state
-} else {
-  const state = (window.LGMDM as { state: { reference?: { file: File | null; libraryId: string | null } } }).state;
-  state.reference = state.reference || { file: null, libraryId: null };
-}
+// Garantizar que `state.reference` exista (core/state.ts ya monta el state;
+// audit 2026-12: `refState` eliminado — const sin lectores)
+const lgmState = (window.LGMDM as Record<string, unknown> | undefined)?.state as
+  | { reference?: { file: File | null; libraryId: string | null } }
+  | undefined;
+if (lgmState) lgmState.reference = lgmState.reference || { file: null, libraryId: null };
 
 const dropZoneRef = document.getElementById('dropZoneRef');
 const refFileInput = document.getElementById('refFileInput') as HTMLInputElement | null;

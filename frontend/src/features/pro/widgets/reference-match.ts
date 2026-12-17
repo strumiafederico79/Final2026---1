@@ -14,7 +14,7 @@ import {
   yFromDb,
 } from '../../../core/utils';
 
-const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (state.ts); el fallback getComputedStyle local era código muerto
+const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (el fallback local era muerto)
 
 const COLOR_BG = PALETTE?.bg ?? '#0d1020';
 const COLOR_GRID = 'rgba(147,164,255,0.10)';

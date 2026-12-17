@@ -89,9 +89,7 @@
   pointer-events: none;
 }
 
-/* audit 2026-12: canónico único — se consolidaron aquí las propiedades de
-   lgmdm-studio.css (font, color, gap) y del skin (background/border/glow,
-   que sigue pintando la capa skin por orden de carga). */
+/* audit 2026-12: canónico — geometría/fuente de lgmdm-studio.css; el skin sigue pintando bg/glow */
 .system-chip {
   display: inline-flex;
   align-items: center;
@@ -208,8 +206,7 @@
   margin: 0;
 }
 
-/* audit 2026-12: visuales del user bar migrados desde lgmdm.css (que los
-   ganaba por orden de carga) para que header.css sea la única autoridad. */
+/* audit 2026-12: visuales del user bar migrados de lgmdm.css — header.css es la única autoridad */
 .auth-logout-btn {
   border: 1px solid var(--ui-border);
   background: var(--ui-panel-strong);
@@ -222,9 +219,7 @@
   color: var(--ui-danger);
 }
 
-/* audit 2026-12 (code review): #admin-panel-btn retirado del par — el botón
-   de index.html lleva class .auth-admin-btn + id a la vez, así que el class
-   solo ya lo cubre. */
+/* audit 2026-12 (code review): #admin-panel-btn retirado del par — el botón lleva class + id */
 .auth-admin-btn {
   border: 1px solid var(--ui-warn-glow);
   background: var(--ui-warn-glow);

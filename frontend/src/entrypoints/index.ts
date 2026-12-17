@@ -34,9 +34,7 @@ import './../../css/layout/responsive.css';
 // pro-widgets-v2.css: lo importa premium-suite.ts (chunk lazy) — solo se usa
 // cuando la suite/widgets están cargados.
 
-// audit 2026-12: `validateSession` y `getSession` se importaban sin uso real
-// (el único reader era `validateSessionDetailed`); `getSession` se eliminó
-// de features/auth/session.ts al quedar sin callers.
+// audit 2026-12: `validateSession`/`getSession` sin uso — eliminados de session.ts.
 import { validateSessionDetailed } from '../features/auth/session';
 import { USER_KEY } from '../core/api';
 import { lg } from '../core/lgmdm';
@@ -62,7 +60,6 @@ import '../features/ai/assistant'; // AI panel: /ai/status, /ai/chat, /analysis 
 // audio-tap/master-console leen LGMDM.mixerEngine con ?. (null-safe).
 import '../features/theme/switcher';
 import '../core/sound';
-import '../features/ui/toast';
 import '../features/presets/save'; // exposes window.saveCurrentPreset
 
 // Workspace navigation + layout.

@@ -149,14 +149,9 @@ const workerCode = `
 
 let eqWorker: Worker | null = null;
 let eqWorkerUrl: string | null = null;
-// audit 2026-12: `eqCallback` eliminado — era write-only (asignado en
-// computeEQCurve pero nunca leído; la correlación real usa
-// eqPendingCallback/eqPendingId/eqRequestId del FIX M-NEW-11). El comentario
-// "compatibilidad con callers" era falso: es module-local, sin export.
-// FIX M-NEW-11: contador de requests para correlacionar postMessage→callback.
-// Antes, si computeEQCurve se llamaba dos veces seguidas (slider rápido),
-// el segundo callback pisaba el primero → el primer postMessage respondía
-// pero onmessage usaba el callback del segundo (el primero se perdía).
+// FIX M-NEW-11: contador de requests para correlacionar postMessage→callback
+// (sin esto, dos computeEQCurve seguidas hacían que el 2º callback pisara
+// al primero). audit 2026-12: `eqCallback` eliminado — era write-only.
 let eqRequestId = 0;
 let eqPendingCallback: ((result: EqCurveResult) => void) | null = null;
 let eqPendingId = 0;
@@ -191,12 +186,8 @@ function computeEQCurve(params: EqParams & { SR: number; W: number }, callback: 
   getWorker().postMessage(params);
 }
 
-// audit 2026-12: bloque "Funciones de respuesta síncronas (fallback)"
-// eliminado — peakResponseSync/hpResponseSync/lpResponseSync/highShelfResponseSync/
-// lowShelfResponseSync/calculateEQSync tenían 0 callers: la curva EQ se
-// calcula solo vía `computeEQCurve` (worker en `workerCode`, autocontenido
-// con sus propias copias de las funciones de respuesta). Sin caller, el
-// "fallback" nunca se ejecutaba.
+// audit 2026-12: bloque "respuestas síncronas (fallback)" eliminado — 6
+// funciones con 0 callers (la curva se calcula solo vía worker).
 
 // ── getEQParams — lee los sliders del DOM ─────────────────────────────
 

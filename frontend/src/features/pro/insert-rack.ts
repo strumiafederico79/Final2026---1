@@ -1145,8 +1145,7 @@ export const proInsertRack: ProInsertRackApi = {
     const root = byId<HTMLElement>('proInsertRack');
     if (root) resetAll(root);
   },
-  // audit 2026-12 (soundweaver plan): par drawer open/close (el rack es un
-  // panel que se muestra/oculta, no un modal — familia transition).
+  // audit 2026-12 (soundweaver): par drawer open/close (panel, no modal).
   open: () => {
     const root = byId<HTMLElement>('proInsertRack') ?? ensureMounted();
     if (root) {

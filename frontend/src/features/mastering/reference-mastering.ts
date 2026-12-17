@@ -87,11 +87,8 @@ function referenceState(): ReferenceStateObj {
   return st.reference;
 }
 
-// audit 2026-12: poller migrado a core/job-poller.ts. El `seq` de módulo
-// (referencePollSeq) vivía acá y lo invalidaba stopRefPreview para no
-// publicar estado de un tick en vuelo; ahora el guard es interno al
-// helper y la cancelación va por el stop() del poller activo (mismo
-// contrato: tick en vuelo incluido).
+// audit 2026-12: poller en core/job-poller.ts (guard del tick en vuelo
+// interno al helper; cancelación vía stop() del poller activo).
 let referencePollStop: (() => void) | null = null;
 
 function formatParamValue(value: unknown, key: string): string {
@@ -557,9 +554,7 @@ async function submitReferenceMasterJob(): Promise<void> {
     // setTimeout recursivo). Antes no se limpiaba en stopRefPreview ni en
     // beforeunload → si el job quedaba en 'processing' indefinido, el
     // interval seguía polleando para siempre.
-    // audit 2026-12: core/job-poller — stop() invalida el tick en vuelo
-    // (lo que hacía el viejo referencePollSeq++) y limpia el timer
-    // pendiente; onTimer(null) deja st.referencePollInterval en null.
+    // audit 2026-12: stop() invalida el tick en vuelo y limpia el timer.
     referencePollStop?.();
     referencePollStop = null;
     const st = lgState();
@@ -856,19 +851,13 @@ async function submitReferenceMasterJob(): Promise<void> {
 });
 
 // ── Polling del job de referencia (single-flight) ─────────────────────
-// audit 2026-12: poller migrado a core/job-poller.ts (single-flight,
-// backoff, deadline y max-failures en el helper; las constants
-// REF_JOB_POLL_* eran iguales a sus defaults). st.referencePollInterval
-// sigue actualizándose vía onTimer — tras la migración es write-only
-// (stopRefPreview solo la escribe en null; ningún código la lee); se
-// mantiene fiel por contrato de PublicState (igual que
-// state.masteringPollInterval en mastering-actions.ts).
+// audit 2026-12: poller en core/job-poller.ts (single-flight, backoff,
+// deadline, max-failures). st.referencePollInterval es write-only tras
+// la migración — se mantiene por contrato de PublicState.
 
 function startReferencePolling(jobId: string): void {
   const st = lgState();
-  // Un job de referencia nuevo invalida el poll anterior (mismo contrato
-  // que el viejo `seq = ++referencePollSeq`).
-  if (referencePollStop) referencePollStop();
+  if (referencePollStop) referencePollStop(); // un job nuevo invalida el poll anterior
   referencePollStop = createJobPoller({
     jobId,
     label: 'reference',

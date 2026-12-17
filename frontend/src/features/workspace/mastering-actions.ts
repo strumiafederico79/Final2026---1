@@ -455,19 +455,12 @@ document.getElementById('btnStems')?.addEventListener('click', async () => {
 }, { signal });
 
 // ── Job polling (single-flight) ────────────────────────────────────────
-// audit 2026-12: pollers migrados a core/job-poller.ts (single-flight
-// setTimeout, backoff, deadline y max-failures viven en el helper).
-// Las constants JOB_POLL_* y las vars de módulo masteringPollSeq /
-// stemsPollSeq / stemsPollTimer desaparecieron: el helper tiene su
-// guard interno y el call site solo guarda el stop() del poller activo
-// (mismo contrato que el viejo `seq = ++<x>PollSeq`: un job nuevo
-// invalida el poll anterior, tick en vuelo incluido).
+// audit 2026-12: pollers en core/job-poller.ts (single-flight, backoff,
+// deadline, max-failures; un job nuevo invalida el poll anterior).
 let stemsPollStop: (() => void) | null = null;
 let masteringPollStop: (() => void) | null = null;
 
-// audit 2026-12 (code review): helper contra el Duplicated Code que el
-// code review detectó — el dúo showStatus + re-enable de btnStems se
-// repetía en los 4 callbacks con 4 variantes del mensaje.
+// audit 2026-12: estado final + re-enable de btnStems (repetido en 4 callbacks).
 function finishStemsUi(msg: string, kind: UiShowStatusKind): void {
   showStatus(msg, kind);
   const btn = document.getElementById('btnStems') as HTMLButtonElement | null;

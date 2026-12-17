@@ -17,11 +17,7 @@ export interface Session {
   user: AuthUser;
 }
 
-// audit 2026-12: `readUser`/`getSession` y la caché `cached` eliminados —
-// 0 lectores en todo el frontend (src + index.html/login.html): el único
-// import era en entrypoints/index.ts, ya retirado. Con `getSession` fuera,
-// `cached` quedó write-only. El perfil cacheado lo leen directamente
-// `hasSessionUser` (core/api) y los modules que usan USER_KEY.
+// audit 2026-12: `readUser`/`getSession` y la caché `cached` eliminados (0 lectores).
 
 export function saveSession(user: AuthUser): void {
   try {
