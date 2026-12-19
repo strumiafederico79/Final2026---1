@@ -605,14 +605,23 @@ interface ConsoleState {
     _metersSyncInFlight = true;
     try {
       if (!_lastMetrics) return;
-      const asRec = (v: unknown): Record<string, unknown> =>
-        (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
-      const chain = { ...asRec(_lastMetrics.chainMeters), ...asRec(_lastMetrics.chain_meters) };
-      const comp = asRec(chain.comp) ?? asRec(_lastMetrics.comp_meters);
-      const glue = asRec(chain.glue) ?? asRec(_lastMetrics.glue_meters);
-      const limiter = asRec(chain.limiter) ?? asRec(_lastMetrics.limiter_meters);
+      const rec = (v: unknown): Record<string, unknown> | null =>
+        (v && typeof v === 'object' ? (v as Record<string, unknown>) : null);
+      // audit 2026-12 (GR live): tres shapes conviven en el store — job completo
+      // ("chain_meters"), preview con valores muestreados en vivo ("meters") y
+      // chain plano del backend en top-level ("comp"/"glue"/"limiter"). Se
+      // fusionan por frescura; `rec` sí puede dar null (a diferencia del viejo
+      // asRec, que devolvía {} y dejaba los fallbacks muertos).
+      const chain = {
+        ...rec(_lastMetrics.chainMeters),
+        ...rec(_lastMetrics.chain_meters),
+        ...rec(_lastMetrics.meters),
+      };
+      const comp = rec(chain.comp) ?? rec(_lastMetrics.comp) ?? rec(_lastMetrics.comp_meters) ?? {};
+      const glue = rec(chain.glue) ?? rec(_lastMetrics.glue) ?? rec(_lastMetrics.glue_meters) ?? {};
+      const limiter = rec(chain.limiter) ?? rec(_lastMetrics.limiter) ?? rec(_lastMetrics.limiter_meters) ?? {};
       const compGr = Number(comp.gr_db ?? _lastMetrics.comp_gr_db ?? 0);
-      const glueGr = Number(glue.gr_db ?? 0);
+      const glueGr = Number(glue.gr_db ?? _lastMetrics.glue_gr_db ?? 0);
       const limGr = Number(limiter.gr_db ?? _lastMetrics.limiter_gr_db ?? 0);
       const compGrEl = byId('consoleCompGr'); if (compGrEl) compGrEl.textContent = `GR ${(Number.isFinite(compGr)?compGr:0).toFixed(1)} dB`;
       const limGrEl = byId('consoleLimiterGr'); if (limGrEl) limGrEl.textContent = `GR ${(Number.isFinite(limGr)?limGr:0).toFixed(1)} dB`;

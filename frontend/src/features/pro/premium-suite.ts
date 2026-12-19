@@ -79,6 +79,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   const _audioTap = LGMDM.proFeatures?.audioTap;
   if (!_audioTap) throw new Error('[premium-suite] proFeatures.audioTap bridge no disponible');
   const ensureAudioTap = _audioTap.ensure;
+  const ensurePremiumBranch = _audioTap.ensurePremiumBranch; // audit 2026-12: rama goniómetro/bandas lazy
   const teardownAudioTap = _audioTap.teardown;
   const _bandSpecs: readonly BandSpec[] = _audioTap.bandSpecs;
 
@@ -928,6 +929,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     }
 
     const tap = ensureAudioTap();
+    if (tap) ensurePremiumBranch(); // audit 2026-12: solo el tab stereo usa goniómetro/bandas
     state.stereo.available = !!tap;
 
     const bandCardsHtml = _bandSpecs.map((spec, i) => `
