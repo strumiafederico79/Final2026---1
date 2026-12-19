@@ -30,13 +30,8 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-try:
-    from .config import DATA_DIR
-except ImportError:  # pragma: no cover
-    try:
-        from config import DATA_DIR
-    except ImportError:
-        DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+DATA_DIR: str = os.getenv("DATA_DIR") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "data")
 
 FEEDBACK_FILE = os.getenv("FEEDBACK_FILE") or os.path.join(DATA_DIR, "feedback.jsonl")
 _LOCK = threading.Lock()
@@ -83,7 +78,7 @@ def record_feedback(action: str,
 
 def feedback_stats() -> dict:
     """Resumen para diagnóstico (cuántos eventos y de qué tipo)."""
-    counts = {"total": 0}
+    counts: dict = {"total": 0}
     try:
         with _LOCK:
             if not os.path.isfile(FEEDBACK_FILE):
@@ -102,7 +97,7 @@ def feedback_stats() -> dict:
                         continue
     except Exception:
         logger.exception("feedback_stats falló")
-    counts["file"] = FEEDBACK_FILE
+    counts["file"] = str(FEEDBACK_FILE)
     return counts
 
 

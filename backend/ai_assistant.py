@@ -1652,6 +1652,19 @@ def _fallback_custom_params(analysis: Optional[dict]) -> dict:
     except Exception as e:
         logger.warning(f"Heurística de respaldo: no se pudo aplicar recommend_dynamic_eq: {e}")
 
+    # Recomendación LANDR-gap #4, fase 2 — priores aprendidos del feedback:
+    # si ya hay masters ACCEPTED para material como este (mismo bucket de
+    # centroid/LUFS), se mezclan con la heurística (blend 30%: el histórico
+    # inclina, no dicta). Sin modelo o sin datos del bucket → no-op.
+    try:
+        from feedback_trainer import blend_with_priors, get_param_priors
+        priors = get_param_priors(a)
+        if priors:
+            p = blend_with_priors(p, priors)
+            logger.info("Heurística de respaldo: %d prior(es) del feedback aplicados", len(priors))
+    except Exception as e:
+        logger.debug(f"Heurística: priores de feedback no disponibles ({e})")
+
     return p
 
 

@@ -96,6 +96,11 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
     except ImportError:
         from feedback_store import VALID_ACTIONS, feedback_stats, record_feedback
 
+    try:
+        from ..feedback_trainer import train_prior_model
+    except ImportError:
+        from feedback_trainer import train_prior_model
+
     @router.get("/ai/status", tags=["Asistente IA"])
     async def ai_status():
         available = ai_assistant.is_available()
@@ -271,5 +276,15 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
     @router.get("/ai/feedback/stats", tags=["Asistente IA"])
     async def ai_feedback_stats(current_user: dict = Depends(current_user_dependency)):
         return feedback_stats()
+
+    # Fase 2 del feedback loop (recomendación LANDR-gap #4): entrenar el
+    # modelo de priores (mediana de params de masters ACCEPTED por bucket de
+    # material). El asistente consulta con get_param_priors()/blend_with_priors().
+    @router.post("/ai/feedback/train", tags=["Asistente IA"])
+    async def ai_feedback_train(current_user: dict = Depends(current_user_dependency)):
+        from fastapi.concurrency import run_in_threadpool
+        result = await run_in_threadpool(train_prior_model)
+        logger.info("feedback/train: %s (por %s)", result["stats"], current_user.get("email", "?"))
+        return result
 
     return router
