@@ -437,48 +437,70 @@ def _tpdf_dither(audio: np.ndarray, bit_depth: int, seed: int = None) -> np.ndar
 #                  Baseline; el único correcto para MP3 y formatos lossy.
 #
 #   "high_shelf" — Shaping simple de primer orden con un coeficiente único
-#                  (h = [-0.5]): empuja la mitad del error de cuantización a
-#                  las frecuencias altas. Costo computacional mínimo, mejora
+#                  (h = [+0.5], NTF = 1 − 0.5·z⁻¹): empuja la mitad del error
+#                  de cuantización a las frecuencias altas (−6 dB a DC,
+#                  +3.5 dB a Nyquist, 6 dB/octava). Costo computacional mínimo, mejora
 #                  audible clara en material de poco nivel (ambient, clásica,
 #                  jazz) entregado a 16-bit. Similar al POW-r 1 de Waves.
 #
-#   "f_weighted" — Filtro FIR de 9 coeficientes diseñado para seguir
-#                  aproximadamente la curva de igual-loudness ISO 226 invertida
-#                  a 20 phon: máxima supresión en la zona 2-4 kHz (más
-#                  sensible) y máxima tolerancia en > 12 kHz y < 100 Hz.
-#                  Audiblemente más silencioso que TPDF en señales de bajo
-#                  nivel a 16-bit. Similar al POW-r 3 / Apogee UV22HR en
-#                  concepto (aunque los coeficientes exactos de esos son
-#                  propietarios). Calcula el feedback por canal con un loop
-#                  explícito — más lento que high_shelf pero sigue siendo
-#                  negligible frente al tiempo de render total.
+#   "f_weighted" — Filtro FIR de 9 coeficientes: un shaper de primer orden-
+#                  alto-agresivo que suprime el ruido de cuantización en la
+#                  banda audible (<12 kHz, ~6 dB por debajo del piso TPDF
+#                  plano) y concentra casi todo el ruido en 15-22 kHz (donde
+#                  la sensibilidad auditiva es baja). El concepto sigue la
+#                  sensibilidad ISO 226 invertida, pero la curva REAL
+#                  implementada es más agresiva de paso-alto que la spec
+#                  original (ver abajo — se documentó la curva medida y se
+#                  pinchó con test para no "arreglarla" a ciegas). Audible-
+#                  mente más silencioso que TPDF en señales de bajo nivel a
+#                  16-bit. Calcula el feedback por canal con un loop explícito
+#                  — más lento que high_shelf pero sigue siendo negligible
+#                  frente al tiempo de render total.
 
 # Coeficientes del filtro FIR de noise shaping f_weighted.
-# Diseñados para aproximar la sensibilidad auditiva ISO 226 @20phon invertida:
-# atenuación máxima en 2-4 kHz (donde el oído es más sensible) y ganancia en
-# > 12 kHz y < 80 Hz (donde el oído tolera más ruido).
-# Se derivan de un diseño parksmc-mcclellan simplificado con las siguientes
-# especificaciones en frecuencia (normalizadas, sr=44100):
-#   f=0      → 0 dB  (DC: sin realce)
-#   f=0.05   → -6 dB (~2.2 kHz: zona más sensible, suprimir)
-#   f=0.12   → -4 dB (~5.3 kHz: moderadamente sensible)
-#   f=0.25   → +3 dB (~11 kHz: zona de menor sensibilidad)
-#   f=0.45   → +6 dB (~20 kHz: oído casi sordo, empaquetar el error acá)
-#   f=0.5    → +6 dB (Nyquist)
-# Resultado: el espectro del ruido de cuantización tiene un "pozo" en 2-4 kHz
-# y un "pico" en > 10 kHz — exactamente lo que maximiza la audibilidad de la
-# señal vs. el ruido al reconvertir (efecto análogo al énfasis de cassette).
+#
+# CURVA REAL DOCUMENTADA (NTF = 1 − Σ c_j·z^-(j+1), medida en 2026-12 con
+# sr=44100 — ver tests/test_dsp_invariants.py::test_ns_f_weighted_ntf):
+#   DC / 100 Hz :  ~-23 dB   (pozo profundo: el oído tolera muy bien el
+#                            ruido de cuantización en <100 Hz)
+#   2.2 kHz     :  ~-17 dB   (zona de máxima sensibilidad auditiva:
+#                            el "pozo" principal del shaper)
+#   5 kHz       :  ~-10 dB
+#   11 kHz      :  ~-1 dB    (cruce por 0 dB)
+#   20 kHz      :  ~+20 dB   (oído casi sordo: se empaqueta el error acá)
+#   Nyquist     :  ~+21 dB
+#   Ruido total :  +12.6 dB vs TPDF plano (casi todo fuera de banda audible)
+#   Ruido <12 kHz: -5.9 dB vs TPDF plano  ← el beneficio audible real
+#
+# Nota (auditoría DSP 2026-12, hallazgo 3): la spec original documentada
+# aquí decía "DC 0 dB, 2.2 kHz −6 dB, 11 kHz +3 dB, 20 kHz +6 dB" (curva
+# ISO 226 suave). Los 9 coeficientes NUNCA la implementaron (divergen >10 dB
+# en cada punto): el filtro es un paso-alto mucho más agresivo. Se eligió
+# documentar la curva real en vez de re-derivar los coeficientes porque:
+# (a) es un shaper válido y audiblemente mejor que TPDF in-band, (b)
+# re-derivar contra la spec suave cambiaría el ruido audible del producto
+# sin beneficio. El test pincha la curva medida ±2 dB: si alguien quiere
+# volver a la spec suave, tiene que decidirlo a sabiendas y actualizar el
+# test. La comparación "similar a POW-r 3 / UV22HR" del comment original no
+# se verifica (los coeficientes de esos shapers son propietarios) — se
+# descartó esa afirmación.
+# El fallback a high_shelf para sr < 32 kHz (abajo) se mantiene: el pico
+# real de +21 dB a Nyquist, escalado a 22.05 kHz, caería en ~11 kHz (audible).
 _NS_COEFFS_F_WEIGHTED = np.array([
     2.033,  -2.165,  1.959, -1.590,  1.161,
    -0.736,   0.387, -0.165,  0.046,
 ], dtype=np.float64)
 
-# Coeficiente único para high_shelf (primer orden): h[0] = -0.5
-# Esto es equivalente a un filtro paso-alto de primer orden en el camino
-# del error: empuja el 50% del error de cuantización a la muestra siguiente
-# con signo invertido, lo que crea una respuesta espectral del ruido que sube
-# 6 dB/octava desde baja a alta frecuencia (high-shelf de +6 dB a Nyquist).
-_NS_COEFF_HIGH_SHELF = np.array([-0.5], dtype=np.float64)
+# Coeficiente único para high_shelf (primer orden): h[0] = +0.5
+# El feedback resta el error ANTERIOR escalado: con h = +0.5 el NTF es
+# 1 − 0.5·z⁻¹ (cero en z = 1), es decir paso-alto de primer orden en el
+# camino del error: el ruido de cuantización queda en −6 dB a DC y sube
+# 6 dB/octava hasta +3.5 dB en Nyquist (high-shelf).
+# FIX (auditoría DSP 2026-12, hallazgo 2): el coeficiente estaba en −0.5,
+# lo que da NTF = 1 + 0.5·z⁻¹ (cero en z = −1): LOW-shelf, el opuesto de lo
+# documentado (el ruido se concentraba en bajas: +3.5 dB a DC, −6 dB a
+# Nyquist). Corregido al signo que implementa la curva declarada.
+_NS_COEFF_HIGH_SHELF = np.array([0.5], dtype=np.float64)
 
 
 def _noise_shaped_dither(audio: np.ndarray, sr: int, bit_depth: int,
@@ -1307,14 +1329,19 @@ def eq_high_shelf(audio: np.ndarray, sr: int,
     a1 =  2.0 * ((A - 1.0) - (A + 1.0) * cos_w0)
     a2 =       (A + 1.0) - (A - 1.0) * cos_w0 - 2.0 * sqrtA * alpha
     sos = np.array([[b0/a0, b1/a0, b2/a0, 1.0, a1/a0, a2/a0]])
-    # BUGFIX: antes se usaba sosfilt (causal) acá mientras el resto de la EQ
-    # (high-pass, bandas paramétricas) usa sosfiltfilt (fase cero). Esa
-    # inconsistencia introducía un desfasaje relativo entre el high shelf y
-    # las demás etapas de EQ, lo que al sumarse podía generar cancelaciones
-    # sutiles/coloración no deseada. Ahora es fase cero, como el resto.
+    # FIX (auditoría DSP 2026-12, hallazgo 1): se aplicaba con sosfiltfilt
+    # (ida + vuelta), lo que eleva la magnitud al cuadrado: un shelf diseñado
+    # RBJ para +3 dB entregaba +5.9 dB reales (el doble en dB). El diseño
+    # RBJ (A = 10^(dB/40)) asume UNA sola pasada. Antes el BUGFIX movió de
+    # sosfilt a sosfiltfilt por "desfasaje relativo entre etapas", pero en una
+    # cascada LTI la magnitud final es el producto de las magnitudes diseñadas
+    # con o sin fase cero — la fase de una cascada no genera cancelaciones
+    # (eso solo ocurre al sumar señales filtradas distinto), y la cadena es
+    # 100% offline: no hay razón para la doble pasada. Sosfilt causal de una
+    # pasada = la ganancia pedida, idéntica al modo linear_phase.
     if audio.ndim == 1:
-        return sosfiltfilt(sos, audio)
-    return np.stack([sosfiltfilt(sos, ch) for ch in audio])
+        return sosfilt(sos, audio)
+    return np.stack([sosfilt(sos, ch) for ch in audio])
 
 def eq_parametric_band(audio: np.ndarray, sr: int,
                        freq: float, gain_db: float, q: float = 1.0) -> np.ndarray:
@@ -1334,9 +1361,15 @@ def eq_parametric_band(audio: np.ndarray, sr: int,
     a1 = -2.0 * cos_w0
     a2 = 1.0 - alpha / A
     sos = np.array([[b0/a0, b1/a0, b2/a0, 1.0, a1/a0, a2/a0]])
+    # FIX (auditoría DSP 2026-12, hallazgo 1): antes sosfiltfilt (doble pasada)
+    # → |H|² → la ganancia en dB salía DOBLE de la pedida (+3 dB → +6 dB
+    # medidos). El biquad RBJ está diseñado para una sola pasada. Sosfilt
+    # causal: la cadena es 100% offline, la fase no importa, y todas las
+    # etapas de EQ (peaking, shelves, M/S) usan el mismo mecanismo — sin
+    # desfasaje relativo entre ellas (ver comentario en eq_high_shelf).
     if audio.ndim == 1:
-        return sosfiltfilt(sos, audio)
-    return np.stack([sosfiltfilt(sos, ch) for ch in audio])
+        return sosfilt(sos, audio)
+    return np.stack([sosfilt(sos, ch) for ch in audio])
 
 def stereo_width(audio: np.ndarray, width: float = 1.2) -> np.ndarray:
     if audio.ndim != 2 or audio.shape[0] != 2:
@@ -1463,22 +1496,25 @@ def audio_clipper(audio: np.ndarray, sr: int,
     def process_channel(ch):
         driven = ch * drive
         if mode == "hard":
-            # 2x oversampling (U-6): hard-clip sin oversampling genera
-            # aliasing severo (las discontinuidades del clip producen
-            # armónicos infinitos que se doblan al sub-Nyquist). Se sube a
-            # 2x, se clipea, y se baja con el filtro anti-aliasing de
-            # resample_poly, que suaviza las esquinas clipeadas y elimina
-            # el aliasing. El soft mode (tanh) es un waveshaper suave whose
-            # contenido armónico decae naturalmente, así que no se le
-            # aplica oversampling (igual que antes). Round-trip
-            # resample_poly(x,2,1)→resample_poly(y,1,2) preserva el largo;
+            # 4x oversampling (U-6, subido de 2x en la auditoría DSP 2026-12,
+            # hallazgo 8): hard-clip sin oversampling genera aliasing severo
+            # (las discontinuidades del clip producen armónicos infinitos que
+            # se doblan al sub-Nyquist). Se sube a 4x, se clipea, y se baja
+            # con el filtro anti-aliasing de resample_poly, que suaviza las
+            # esquinas clipeadas y elimina el aliasing. Con 2x quedaba un
+            # residual medible (−82 dB vs fundamental a 20-22 kHz en un
+            # triángulo 95% de ceiling); con 4x baja a ~−94 dB (práctica de
+            # clippers de estudio: 4x+). El soft mode (tanh) es un waveshaper
+            # suave whose contenido armónico decae naturalmente, así que no
+            # se le aplica oversampling (igual que antes). Round-trip
+            # resample_poly(x,4,1)→resample_poly(y,1,4) preserva el largo;
             # el trim/pad es safety ante off-by-one. Nota: el pico del
             # output queda algo por debajo de `ceiling` (el anti-alias
             # redondea las esquinas) — esperable en un clipper
             # oversampleado; el limitador posterior garantiza el true peak.
-            up = resample_poly(driven, 2, 1)
+            up = resample_poly(driven, 4, 1)
             clipped = np.clip(up, -ceiling, ceiling)
-            down = resample_poly(clipped, 1, 2)
+            down = resample_poly(clipped, 1, 4)
             if len(down) > len(ch):
                 down = down[:len(ch)]
             elif len(down) < len(ch):
@@ -1806,14 +1842,15 @@ def linear_phase_eq(audio: np.ndarray, sr: int, bands: list, num_taps: int = Non
     elif num_taps % 2 == 0:
         num_taps += 1
     """EQ de FASE LINEAL real (FIR), a diferencia de eq_parametric_band /
-    eq_high_shelf que son IIR con sosfiltfilt (fase CERO, no lineal: fase
-    cero es más fuerte que lineal pero exige procesar offline con la señal
-    completa, cosa que igual hacemos acá, así que en la práctica ya nos daba
-    fase cero). El motivo real para tener un modo FIR de fase lineal
-    dedicado es tener delay de grupo CONSTANTE y verificable en todas las
-    frecuencias (como en plugins tipo Pro-Q "Linear Phase"), útil cuando se
-    van a sumar/comparar bandas o cuando el pre-ringing controlado del FIR
-    es preferible a la respuesta IIR en cortes/boosts grandes.
+    eq_high_shelf que son IIR causales (sosfilt, una pasada; ver fix del
+    hallazgo 1 de la auditoría DSP 2026-12: antes usaban sosfiltfilt/doble
+    pasada y aplicaban el doble de ganancia en dB). El motivo real para
+    tener un modo FIR de fase lineal dedicado es tener delay de grupo
+    CONSTANTE y verificable en todas las frecuencias (como en plugins tipo
+    Pro-Q "Linear Phase"), útil cuando se van a sumar/comparar bandas o
+    cuando el pre-ringing controlado del FIR es preferible a la respuesta
+    IIR en cortes/boosts grandes. En magnitud, ambos modos aplican la misma
+    curva (test: test_eq_iir_matches_linear_phase).
 
     bands: lista de dicts, cada uno:
         {"type": "peak", "freq": 100.0, "gain_db": 2.0, "q": 1.0}
@@ -2405,6 +2442,10 @@ def harmonic_saturation(audio: np.ndarray,
     k = 1.0 + drive * 5.0
 
     def shape(x):
+        # Offset DC del waveshaper: 0 para curvas simétricas (tape/tube);
+        # el modo "analog" tiene bias pre-tanh y se calcula su shape(0)
+        # exacto para restárselo (ver FIX de hallazgo 6 abajo).
+        _dc = 0.0
         if mode == "tube":
             driven = x * k
             t = np.tanh(driven)
@@ -2426,10 +2467,21 @@ def harmonic_saturation(audio: np.ndarray,
             t = np.tanh(driven)
             even = 0.12 * (t ** 2) * np.sign(driven)   # calidez 2do armónico
             odd = 0.05 * (t ** 3)                       # densidad 3er armónico
+            # FIX (auditoría DSP 2026-12, hallazgo 6): el bias pre-tanh dejaba
+            # un offset DC en el wet (shape(0) ≈ tanh(bias)/k ≈ 0.0033/k,
+            # ~-50 dBFS). El HPF de la cadena (paso 2) corre ANTES de la
+            # saturación (paso 10), así que el DC sobrevivía al master final
+            # y lo medía measure_dc_offset. Un waveshaper con bias debe
+            # compensar su offset: se resta shape(0) exacto (incluye los
+            # términos even/odd evaluados en x=0) → DC entrada = DC salida.
+            tb = np.tanh(bias)
+            _dc = (tb - 0.12 * tb ** 2 * np.sign(bias) - 0.05 * tb ** 3) / k
             wet = t - even - odd
         else:
             wet = np.tanh(x * k)
-        return wet / k  # normaliza por ganancia de pequeña señal, no por tanh(k)
+        # normaliza por ganancia de pequeña señal, no por tanh(k); resta el
+        # offset DC del shaper (solo ≠ 0 en modo "analog", ver _dc arriba)
+        return wet / k - _dc
 
     def process_channel(ch):
         if oversample and oversample > 1:
@@ -2630,6 +2682,18 @@ def noise_reduction(
 def stereo_enhancer(audio: np.ndarray, sr: int,
                     width: float = 1.3, bass_mono_freq: float = 120.0,
                     haas_delay_ms: float = 0.0) -> np.ndarray:
+    """Enhancer estéreo: mono en graves (< bass_mono_freq) + width sobre el
+    side de agudos + delay Haas opcional en el side del canal R.
+
+    Crossover (auditoría DSP 2026-12, hallazgo 4 — verificado, NO hay bump):
+    butter(2) LP+HP aplicados con sosfiltfilt (fase cero) = |H|² de un
+    Butterworth 2º orden en cada rama; LP y HP Butterworth a igual f_c son
+    potencia-complementarios (|LP|² + |HP|² = 1 en TODA la banda, no solo en
+    el cruce), así que bass + highs reconstruye la señal plana — medido con
+    barrido de senos: |out|−|in| = 0.00 dB en 60 Hz…1 kHz (tests:
+    test_stereo_enhancer_crossover_flat). No se "corre" a butter(4): no hay
+    nada que corregir y cambiar el orden modificaría el roll-off audible.
+    """
     if audio.ndim != 2 or audio.shape[0] != 2:
         return audio
     bass_mono_freq = float(np.clip(bass_mono_freq, 20.0, sr / 2.0 - 1.0))
@@ -2642,10 +2706,17 @@ def stereo_enhancer(audio: np.ndarray, sr: int,
     high_r = sosfiltfilt(sos_hp, right)
     mid  = (high_l + high_r) * 0.5
     side = (high_l - high_r) * 0.5 * width
+    side_r = side
     if haas_delay_ms > 0.0:
+        # FIX (auditoría DSP 2026-12, hallazgo 5): el delay se aplicaba al
+        # side en AMBOS canales (L = mid+side_d, R = mid-side_d): L-R se
+        # retrasaba igual en los dos oídos → ITD = 0, sin desplazamiento de
+        # imagen (solo comb intra-canal). Haas real: retrasar el side SOLO
+        # en R — la diferencia interaural del side se desplaza
+        # haas_delay_ms y la imagen se mueve hacia el lado L.
         delay_samples = max(1, int(sr * haas_delay_ms / 1000.0))
-        side = np.concatenate([np.zeros(delay_samples), side])[:len(side)]
-    highs = np.stack([mid + side, mid - side])
+        side_r = np.concatenate([np.zeros(delay_samples), side])[:len(side)]
+    highs = np.stack([mid + side, mid - side_r])
     return bass + highs
 
 def _averaged_magnitude_spectrum(mono: np.ndarray, n_fft: int, max_frames: int = 2000) -> np.ndarray:
@@ -3634,19 +3705,49 @@ def _band_rms_db(band: np.ndarray, n_frames: int = 32) -> float:
     return float(20.0 * np.log10(rms + 1e-9))
 
 
-def _downsample_gr_curve(gr_arr: np.ndarray, sr: int, target_hz: float = 30.0) -> tuple[list[float], float]:
-    """Reduce una curva de GR sample-a-sample a puntos compactos para UI."""
+def _downsample_gr_curve(gr_arr: np.ndarray, sr: int, target_hz: float = 30.0,
+                         max_points: int = 500) -> tuple[list[float], float]:
+    """Reduce una curva de GR sample-a-sample a puntos compactos para UI.
+
+    PERF (auditoría real-time 2026-12, hallazgos 5/8/9): dos mejoras:
+    1. Vectorizado con reshape+mean en vez de list-comprehension con un
+       np.mean por hop (~5.400 iteraciones por track de 3 min).
+    2. Cap de `max_points` (500): el target_hz de 30 Hz sobre un master de
+       3 min generaba ~5.400 puntos que se persistían en jobs.json (y se
+       deepcopy-earon en cada tick del dashboard y en cada get_job) sin que
+       la UI los necesitara — el FE indexa la curva por `curve_hop_ms`, que
+       se devuelve consistente con el hop efectivo, así que el subsampleo
+       no cambia el muestreo en el front.
+    """
     values = np.asarray(gr_arr, dtype=np.float64)
     if values.ndim > 1:
         values = values.mean(axis=0)
     values = values.reshape(-1)
     if values.size == 0 or sr <= 0:
         return [], 1000.0 / target_hz
-    hop = max(1, int(round(sr / target_hz)))
-    curve = [
-        round(float(np.mean(values[start:start + hop])), 2)
-        for start in range(0, values.size, hop)
-    ]
+    # El cap BAJA el target_hz efectivo (menos puntos) cuando la duración lo
+    # amerita: n_puntos = duración × hz ≤ max_points.
+    duration_s = values.size / sr
+    effective_hz = min(target_hz, max_points / duration_s) if duration_s > 0 else target_hz
+    hop = max(1, int(round(sr / max(effective_hz, 1e-6))))
+    _n_full = (values.size // hop) * hop
+    blocks = values[:_n_full].reshape(-1, hop)  # (0, hop) si _n_full == 0
+    if hop > 1:
+        # FIX (auditoría DSP 2026-12, hallazgo 9): el promedio por bloque era
+        # box averaging (rectangular) sin filtro antialias previo — decimar
+        # sin LPF promedia picos de forma arbitraria según la alineación del
+        # transiente con el bloque. Con una ventana coseno (Hann periódica,
+        # suma = hop → el promedio sigue siendo sin escala) un pico caído en
+        # el centro del bloque pesa 2× respecto a los bordes: la curva de
+        # display deja de depender de dónde cae el transiente dentro del
+        # bloque. Es display-only (curva GR del meter a 30 Hz), no audio.
+        w = 0.5 + 0.5 * np.cos(2.0 * np.pi * (np.arange(hop) + 0.5) / hop)
+        means = (blocks * w).sum(axis=1) / w.sum()
+    else:
+        means = blocks.mean(axis=1)
+    if _n_full < values.size:  # bloque final parcial (el loop original lo incluía)
+        means = np.concatenate([means, [float(values[_n_full:].mean())]])
+    curve = [round(float(v), 2) for v in means]
     return curve, round(1000.0 * hop / sr, 3)
 
 # ─── Compresor de banda ancha (single-band / "de un solo cuerpo") ─────────────
@@ -4348,10 +4449,13 @@ def apply_mastering_chain(
             audio = eq_high_shelf(audio, sr, cutoff_hz=high_shelf_freq_hz, gain_db=high_shelf_gain_db)
         if low_shelf_gain_db != 0.0:
             _ls_sos = _design_low_shelf_sos(sr, low_shelf_freq_hz, low_shelf_gain_db)
+            # FIX (auditoría DSP 2026-12, hallazgo 1): sosfilt de una pasada
+            # (sosfiltfilt duplicaba la ganancia en dB — |H|² — igual que el
+            # resto de las etapas de EQ IIR; ver eq_high_shelf).
             if audio.ndim == 1:
-                audio = sosfiltfilt(_ls_sos, audio)
+                audio = sosfilt(_ls_sos, audio)
             else:
-                audio = np.stack([sosfiltfilt(_ls_sos, ch) for ch in audio])
+                audio = np.stack([sosfilt(_ls_sos, ch) for ch in audio])
 
     # ── 7. De-esser dedicado (dynamic EQ de banda única, banda de           ──
     # ── sibilancia — mismo mecanismo genérico que el de resonancias del    ──

@@ -97,21 +97,33 @@ def polynomial_inflator(
     orig_peak = np.max(np.abs(audio)) or 1.0
 
     if curve == "chebyshev":
-        # Chebyshev polynomial T3(x) = 4x³ - 3x adds odd harmonics
-        wet_normalized = audio + drive * (4.0 * audio**3 - 3.0 * audio) * 0.25
-    elif curve == "tanh":
-        # Soft saturation via hyperbolic tangent
-        gain = 1.0 + drive * 3.0
-        wet_normalized = np.tanh(audio * gain) / np.tanh(gain)
+        # Chebyshev polynomial T3(x) = 4x³ - 3x adds odd harmonics.
+        # FIX (auditoría DSP 2026-12, hallazgo 11): la magnitud de
+        # distorsión ahora escala LINEAL con drive:
+        #   wet = audio + drive·0.25·T3(audio)
+        # Antes el término era drive·0.25·T3 DENTRO de wet_normalized y el
+        # blend `audio·(1-d) + wet_normalized·d` lo multiplicaba otra vez por
+        # drive → 0.25·d²·T3: respuesta cuadrática al knob (a drive bajo el
+        # efecto era 4× menor de lo que el usuario espera de un control
+        # lineal). En drive=1.0 el resultado es idéntico al anterior
+        # (d² = d) — solo cambia el mapeo del knob a drive < 1.
+        wet = audio + drive * (4.0 * audio**3 - 3.0 * audio) * 0.25
     else:
-        # Sigmoid polynomial: x / (1 + |x|^k) rescaled
-        k = 1.0 + drive * 2.0
-        abs_audio = np.abs(audio)
-        wet_normalized = np.sign(audio) * (abs_audio / (1.0 + abs_audio**k)) * (1.0 + drive)
+        if curve == "tanh":
+            # Soft saturation via hyperbolic tangent
+            gain = 1.0 + drive * 3.0
+            wet_normalized = np.tanh(audio * gain) / np.tanh(gain)
+        else:
+            # Sigmoid polynomial: x / (1 + |x|^k) rescaled
+            k = 1.0 + drive * 2.0
+            abs_audio = np.abs(audio)
+            wet_normalized = np.sign(audio) * (abs_audio / (1.0 + abs_audio**k)) * (1.0 + drive)
 
-    # Bypass exacto: con drive=0 la curva aplicada altera la dinámica micro.
-    # Interpolamos wet hacia la identidad para que drive=0 sea bypass real.
-    wet = audio * (1.0 - drive) + wet_normalized * drive
+        # Bypass exacto: con drive=0 la curva aplicada altera la dinámica
+        # micro. Interpolamos wet hacia la identidad para que drive=0 sea
+        # bypass real. (Las curvas tanh/sigmoid ya mapean drive de forma
+        # declarada en su parámetro interno — ver comentario del docstring.)
+        wet = audio * (1.0 - drive) + wet_normalized * drive
 
     # Peak-match: ensure output peak equals input peak
     wet_peak = np.max(np.abs(wet)) or 1.0
@@ -650,7 +662,27 @@ def phantom_sub_bass(
             # Ahora: sintetizamos cada armónico h con fase CONTINUA (U-8).
             sub_mag = np.abs(sub_spectrum)
             sub_bin_max = int(np.argmax(sub_mag[1:])) + 1  # ignore DC
-            f0_hz = float(sub_bin_max * sr / n_fft) if sub_bin_max > 0 else 0.0
+            # FIX (auditoría DSP 2026-12, hallazgo 10): f0 se detectaba en el
+            # bin ÚNICO del espectro 4096 (df = sr/4096 ≈ 10.8 Hz @44.1k): un
+            # sub a 55 Hz podía cuantizarse hasta ±5.4 Hz de error y el
+            # armónico h salía hasta h·5.4 Hz desafinado → beating/roughness
+            # contra el sub original. Interpolación parabólica sobre 3 bins
+            # (estándar para picos espectrales):
+            #   δ = (y[k-1] − y[k+1]) / (2·(y[k-1] − 2·y[k] + y[k+1]))
+            # acotada a ±0.5 bin; sin vecinos disponibles (bordes del
+            # espectro) queda el bin entero como antes.
+            if sub_bin_max > 0:
+                _k = sub_bin_max
+                if 1 < _k < len(sub_mag) - 1:
+                    _a, _b, _c = sub_mag[_k - 1], sub_mag[_k], sub_mag[_k + 1]
+                    _den = _a - 2.0 * _b + _c
+                    _delta = 0.0 if abs(_den) < 1e-12 else float(0.5 * (_a - _c) / _den)
+                    _delta = float(np.clip(_delta, -0.5, 0.5))
+                    f0_hz = float((_k + _delta) * sr / n_fft)
+                else:
+                    f0_hz = float(_k * sr / n_fft)
+            else:
+                f0_hz = 0.0
 
             # Envelope from sub_signal magnitude (smooth between frames)
             sub_env = np.abs(sub_signal)
