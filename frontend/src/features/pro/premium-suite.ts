@@ -12,6 +12,11 @@ import { closeModal, isModalOpen, openModal } from '../../core/modal-helper';
 import { fitCanvas } from '../../core/utils';
 import { cachedEl } from '../../core/dom';
 import { createJobPoller } from '../../core/job-poller';
+import {
+  computeSpectralDiagnosis,
+  renderSpectralDiagnosis,
+  type SpectralDiagnosis,
+} from './widgets/reference-diagnosis';
 import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes eager en el entrypoint)
 
 (function (global) {
@@ -2665,6 +2670,23 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         <label class="pro-label-muted">Pista de Referencia Comercial:</label>
         <input type="file" id="matchRefFile" accept="audio/*" class="pro-file-input">
       </div>
+      <div class="pro-mt-14" id="matchDiagnosisWrap">
+        <label class="pro-label-muted">Diagnostico de balance (medido en cliente):</label>
+        <div id="matchDiagnosis" class="match-diag-empty-state">
+          <p>Sin referencia cargada no hay diagnostico: elegi una para comparar el balance por bandas.</p>
+          <button class="pro-action-btn" id="btnPickRefLibrary" type="button">📚 Elegi una referencia de tu biblioteca</button>
+        </div>
+        <div class="pro-control-row pro-mt-14">
+          <button class="pro-action-btn" id="btnDiagnoseMatch" type="button">🔍 Diagnosticar balance</button>
+        </div>
+      </div>
+      <div class="pro-mt-14">
+        <button class="pro-primary pro-full-width" id="btnOneClickMatch" type="button">🎯 Acercarme a la referencia</button>
+        <p class="pro-caption-muted-tight">
+          Un clic: usa la intensidad sugerida por el diagnostico (clamp 30-70%).
+          El control fino de abajo sigue disponible para el usuario avanzado.
+        </p>
+      </div>
       <div class="pro-control-row pro-mt-14">
         <label>Intensidad del Match:</label>
         <input type="range" min="10" max="100" value="65" id="matchAmount">
@@ -2702,6 +2724,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       const refPicker = $input('matchRefFile');
       const refFile = refPicker && refPicker.files && refPicker.files[0] ? refPicker.files[0] : null;
       if (!tgtFile || !refFile) return;
+      void runMatchDiagnosis();
       const fetchMatch = (
         LGMDM?.proFeatures?.referenceMatchWidget as
           | (ProWidgetClassLike & { fetchMatch?: (target: Blob, reference: Blob, opts: { match_amount: number }) => Promise<unknown> })
@@ -2763,6 +2786,147 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         if (btn) btn.disabled = false;
       }
     });
+
+    // ── Feature roadmap #8: diagnostico previo + match en un clic ──
+    // El diagnostico corre 100% cliente-side (reference-diagnosis.ts):
+    // decode + FFT y diff por bandas del balance espectral. Endpoint
+    // server-side pendiente: POST /dsp/spectral-diff (no implementado).
+
+    // Referencia: file picker del tab o la referencia ya cargada en la
+    // consola (dropZoneRef / biblioteca → state.reference.file).
+    const getMatchRefFile = (): File | null => {
+      const picker = $input('matchRefFile');
+      const f = picker && picker.files && picker.files[0] ? picker.files[0] : null;
+      if (f) return f;
+      const st = LG.state as { reference?: { file?: File | null } } | undefined;
+      return st?.reference?.file instanceof File ? st.reference.file : null;
+    };
+
+    let _lastDiag: SpectralDiagnosis | null = null;
+
+    const renderDiagEmptyState = (): void => {
+      const box = el('matchDiagnosis');
+      if (!box) return;
+      box.classList.add('match-diag-empty-state');
+      box.innerHTML = `
+        <p>Sin referencia cargada no hay diagnostico: elegi una para comparar el balance por bandas.</p>
+        <button class="pro-action-btn" id="btnDiagPickRef" type="button">📚 Elegi una referencia de tu biblioteca</button>`;
+      el('btnDiagPickRef')?.addEventListener('click', () => {
+        (LG.reference as { libraryPicker?: { open?: () => void } } | undefined)?.libraryPicker?.open?.();
+      });
+    };
+
+    const runMatchDiagnosis = async (): Promise<void> => {
+      const box = el('matchDiagnosis');
+      if (!box) return;
+      const tgtFile = getActiveOrPickedFile('referenceMatchFile') || getSelectedFile();
+      const refFile = getMatchRefFile();
+      if (!tgtFile || !refFile) {
+        renderDiagEmptyState();
+        return;
+      }
+      const btn = $button('btnDiagnoseMatch');
+      try {
+        if (btn) btn.disabled = true;
+        box.classList.remove('match-diag-empty-state');
+        box.textContent = '⏳ Decodificando y midiendo balance espectral en cliente…';
+        const diag = await computeSpectralDiagnosis(tgtFile, refFile);
+        _lastDiag = diag;
+        renderSpectralDiagnosis(box, diag);
+        // Precargar la intensidad sugerida en el control fino (el usuario
+        // puede retocarla; el match en un clic usa este mismo valor).
+        const suggestedPct = Math.round(diag.suggested_match_amount * 100);
+        const slider = $input('matchAmount');
+        if (slider) {
+          slider.value = String(suggestedPct);
+          const out = el('matchAmountVal');
+          if (out) out.textContent = `${suggestedPct}%`;
+        }
+        showToast(`Diagnostico listo: diff promedio ${diag.mean_abs_diff_db.toFixed(1)} dB · sugerido ${suggestedPct}%.`, 'success', 3500);
+      } catch (err) {
+        box.classList.add('match-diag-empty-state');
+        box.textContent = `⚠ No se pudo medir el balance: ${(err as Error).message}`;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    el('btnDiagnoseMatch')?.addEventListener('click', () => { void runMatchDiagnosis(); });
+
+    el('btnPickRefLibrary')?.addEventListener('click', () => {
+      (LG.reference as { libraryPicker?: { open?: () => void } } | undefined)?.libraryPicker?.open?.();
+    });
+
+    el('btnOneClickMatch')?.addEventListener('click', async () => {
+      const tgtFile = getActiveOrPickedFile('referenceMatchFile') || getSelectedFile();
+      const refFile = getMatchRefFile();
+      if (!tgtFile || !refFile) {
+        showToast('Carga tu track y una referencia (archivo o biblioteca) antes de acercarte.', 'warning', 4500);
+        return;
+      }
+      const status = el('matchEqStatus');
+      const btn = $button('btnOneClickMatch');
+      const amountPct = Number($input('matchAmount')?.value || (_lastDiag ? Math.round(_lastDiag.suggested_match_amount * 100) : 55));
+      try {
+        if (btn) { btn.disabled = true; btn.dataset.origLabel = btn.textContent || ''; btn.textContent = '⏳ Acercando…'; }
+        if (status) status.textContent = `⏳ Aplicando match EQ al ${amountPct}% (intensidad del diagnostico)…`;
+        const fd = new FormData();
+        fd.append('target_file', tgtFile);
+        fd.append('reference_file', refFile);
+        fd.append('match_amount', (amountPct / 100).toFixed(2));
+        const res = await apiPostDsp('/dsp/match-eq', fd);
+        const blob = await res.blob();
+        const url = _trackObjectUrl(URL.createObjectURL(blob));
+        const player = el('matchEqAudioPlayer') as HTMLAudioElement | null;
+        const dl = el('matchEqDownloadBtn') as HTMLAnchorElement | null;
+        const outArea = el('matchEqOutputArea');
+        if (player) player.src = url;
+        if (dl) dl.href = url;
+        if (outArea) outArea.style.display = 'block';
+        // Resumen de cambios: bandas EQ aplicadas (header X-Reference-Match).
+        let appliedBands: Array<{ freq?: number; gain_db?: number }> = [];
+        const rawHeader = readDspMetrics(res).refMatch;
+        if (rawHeader) {
+          try {
+            const parsed: unknown = JSON.parse(rawHeader);
+            if (Array.isArray(parsed)) appliedBands = parsed as Array<{ freq?: number; gain_db?: number }>;
+          } catch { /* header no-JSON: se ignora, no rompe */ }
+        }
+        const vizInst = _proInstances.get('reference-match');
+        if (vizInst && typeof vizInst.update === 'function' && appliedBands.length) {
+          vizInst.update({ applied_eq_bands: appliedBands });
+        }
+        const metrics = readDspMetrics(res);
+        const metricsLine = formatDspMetrics(metrics);
+        const topChanges = appliedBands
+          .filter((b) => Math.abs(Number(b.gain_db) || 0) >= 0.5)
+          .slice(0, 3)
+          .map((b) => {
+            const f = Number(b.freq) || 0;
+            const g = Number(b.gain_db) || 0;
+            const fq = f >= 1000 ? `${(f / 1000).toFixed(1)}k` : `${f.toFixed(0)}`;
+            return `${g > 0 ? '+' : ''}${g.toFixed(1)} dB @ ${fq} Hz`;
+          }).join(' · ');
+        if (status) {
+          status.textContent = `✓ Acercado a la referencia (${amountPct}%): ${appliedBands.length} bandas EQ aplicadas`
+            + (topChanges ? ` — ${topChanges}` : '')
+            + (metricsLine ? ` · ${metricsLine}` : '');
+        }
+        showToast(`Match aplicado: tu track se acerco al balance de la referencia (${amountPct}%).`, 'success', 3500);
+      } catch (err) {
+        if (status) status.textContent = `❌ Error: ${(err as Error).message}`;
+        LG?.errors?.safeToast?.('Reference Match', err);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = btn.dataset.origLabel || '🎯 Acercarme a la referencia';
+          delete btn.dataset.origLabel;
+        }
+      }
+    });
+
+    // Estado vacio inicial del diagnostico (sin referencia todavia).
+    renderDiagEmptyState();
 
     setupProFeatures('reference-match');
   }

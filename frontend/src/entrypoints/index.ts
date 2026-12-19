@@ -50,6 +50,7 @@ import '../features/audio/preview-controller';
 import '../features/audio/midi-transport'; // server preview (POST /preview/source, /preview, /preview/meters polling)
 import '../features/workspace/meters-dashboard'; // dashboard polling + meters subscribe (lives in timeline-meters)
 import '../features/audio/timeline-meters'; // real-time meters via server-side timeline pre-computed (RAF)
+import '../features/audio/gr-curve-tooltip'; // curva GR del preview + tooltip "por que suena asi" (chain_meters)
 import '../features/workspace/lufs-normalize'; // btnNormalizeLufs → /master/normalize/sync (download)
 import '../features/workspace/pitch-correction'; // btnPitchCorrection modal → /pitch-correct
 import '../features/ai/assistant'; // AI panel: /ai/status, /ai/chat, /analysis request
@@ -61,6 +62,7 @@ import '../features/ai/assistant'; // AI panel: /ai/status, /ai/chat, /analysis 
 import '../features/theme/switcher';
 import '../core/sound';
 import '../features/presets/save'; // exposes window.saveCurrentPreset
+import '../features/presets/voice-mode'; // modo voz hablada: precarga perfil podcast en los controles (usa applyPresetToUI de params-builder)
 
 // Workspace navigation + layout.
 import '../features/workspace/tabs-handler'; // sidebar tab navigation (Ctrl+arrows)

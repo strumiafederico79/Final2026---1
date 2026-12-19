@@ -341,6 +341,16 @@ export interface LgmdmNamespace {
   tabs?: Record<string, unknown>;
   sliders?: Record<string, unknown>;
   pro?: Record<string, unknown>;
+  /** Slice `presets` (features/presets/*: save + voice-mode). */
+  presets?: {
+    voiceMode?: {
+      load: () => Promise<{ source: 'backend' | 'defaults'; params: Record<string, unknown> }>;
+      apply: () => Promise<number>;
+      isActive: () => boolean;
+      bind: () => void;
+    };
+    [key: string]: unknown;
+  };
   visualizerRender?: { drawWaterfallFrame?(...args: unknown[]): unknown; [key: string]: unknown };
   chainFamilyTabs?: Record<string, unknown>;
   sliderIdToParam?: Record<string, string>;

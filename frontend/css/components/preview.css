@@ -101,3 +101,90 @@
   gap: var(--space-2);
   flex-wrap: wrap;
 }
+
+/* ── Curva GR del preview + tooltip "por que suena asi" (roadmap #20) ── */
+.gr-curve-strip {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-panel, rgba(10, 14, 28, 0.6)) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-border, rgba(147, 164, 255, 0.2)) 55%, transparent);
+}
+.gr-curve-strip-canvas {
+  display: block;
+  width: 100%;
+  height: 72px;
+  cursor: crosshair;
+  border-radius: var(--radius-sm, 6px);
+  outline: none;
+}
+.gr-curve-strip-canvas:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-accent) 55%, transparent);
+}
+.gr-curve-tooltip {
+  position: fixed;
+  z-index: 10000;
+  min-width: 190px;
+  max-width: 280px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--ui-panel-strong, rgba(10, 13, 24, 0.96));
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 35%, var(--ui-border, transparent));
+  box-shadow: var(--ui-shadow, 0 8px 24px rgba(0, 0, 0, 0.45));
+  color: var(--ui-text);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+.gr-curve-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.gr-curve-tooltip.is-pinned {
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-accent) 40%, transparent), var(--ui-shadow, 0 8px 24px rgba(0, 0, 0, 0.45));
+}
+.gr-tooltip-head {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: var(--ui-accent);
+  margin-bottom: var(--space-1);
+}
+.gr-tooltip-summary {
+  color: var(--ui-text);
+  margin-bottom: var(--space-1);
+}
+.gr-tooltip-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--ui-muted);
+}
+.gr-tooltip-row b {
+  font-family: var(--mono);
+  color: var(--ui-text);
+  font-weight: 600;
+}
+.gr-tooltip-stage-head {
+  margin-top: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: 1px solid color-mix(in srgb, var(--ui-border) 60%, transparent);
+  color: var(--ui-muted);
+  font-size: var(--text-2xs, 10px);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.gr-tooltip-stage span::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--ui-danger);
+  vertical-align: 1px;
+}
