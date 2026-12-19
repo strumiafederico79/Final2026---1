@@ -34,11 +34,13 @@
          TEMA (y Ctrl+T) cicla dark → neon-tokyo → acid-terminal →
          synth-sunset → light.
 
-   Carga:
-     index.html → tokens.css → reset → themes.css → themes-professional.css
-       → layout-shell → studio → studio-pro → lgmdm-studio → styles → lgmdm → chain-family-tabs
-       → pro-widgets-v2 → pro-insert-rack → responsive → compat-wall
-       → themes-professional-skin.css (LOADED LAST, applies visual skin)
+   Carga (orden real en src/entrypoints/index.ts):
+     index.html → tokens.css/themes.css (por <link> desde public/css/base/,
+       generados por scripts/sync-public-css.mjs)
+       → reset → themes-professional → layout-shell → componentes
+       → skin/themes-professional-skin → widgets (chain-family-tabs,
+       pro-insert-rack) → responsive (ÚLTIMO eager: sus @media ganan)
+       → pro-widgets-v2 (lazy, desde premium-suite.ts)
    ════════════════════════════════════════════════════════════════════════ */
 
 :root {
@@ -89,7 +91,6 @@
   --ui-heading-warm: #d4c18d;
   --ui-text-warm: #fff9e6;
   --ui-text-on-accent: #1a1206;
-
   /* ── Materiales "Consola grabada" (recetas de superficie) ──
      Viven ACÁ y no en la skin porque el login (auth.css) los usa y no carga
      la skin: con las defs scoped al skin, esas reglas recibían vars
@@ -116,9 +117,7 @@
 /* ─────────────────────────────────────────────────────────────
    Theme presets
    ───────────────────────────────────────────────────────────── */
-
 /* ── CYBERPUNK PRESETS (3) — ciclables desde el botón TEMA / Ctrl+T ── */
-
 /* 1. Neon Tokyo — lluvia de neón: magenta + cyan sobre índigo casi negro.
       muted #a297c9 sobre bg #0a0812 ≈ 7.4:1 (AA). */
 :root[data-theme="neon-tokyo"] {
@@ -150,7 +149,6 @@
   --ui-text-warm: #ffe9fb;
   --ui-text-on-accent: #19000f;
 }
-
 /* 2. Acid Terminal — hacker tóxico: verde ácido + rosa neón sobre negro verdoso.
       muted #8fbf9d sobre bg #050a08 ≈ 9.7:1 (AA). */
 :root[data-theme="acid-terminal"] {
@@ -182,7 +180,6 @@
   --ui-text-warm: #f0ffe2;
   --ui-text-on-accent: #001a05;
 }
-
 /* 3. Synth Sunset — synthwave/outrun: naranja de atardecer + violeta eléctrico
       sobre púrpura profundo. muted #b3a1d8 sobre bg #140a26 ≈ 8.2:1 (AA). */
 :root[data-theme="synth-sunset"] {
@@ -214,7 +211,6 @@
   --ui-text-warm: #ffeede;
   --ui-text-on-accent: #1f0a00;
 }
-
 /* Legacy utility themes remain usable, but inherit the new semantic system. */
 :root[data-theme="dark"] {
   /* Dark = la "Consola grabada" canónica (mismos materiales que :root). */

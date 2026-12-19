@@ -4,7 +4,6 @@ import { lgmdm } from '../../../core/lgmdm';
 
 import { apiUrl, buildFormAuthHeaders as buildAuthHeaders } from '../../../core/api';
 import { logFreq, getPrefersReducedMotion, fitCanvas, setupCanvasResize } from '../../../core/utils';
-
 // ── Theme palette (themeColors() global with CSS-var fallback) ──
 interface ThemePalette {
   good: string;
@@ -15,7 +14,6 @@ interface ThemePalette {
   muted: string;
   bg: string;
 }
-
 function readPalette(): ThemePalette | null {
   const tc = lgmdm().themeColors?.();
   if (tc) return tc;
@@ -31,7 +29,6 @@ function readPalette(): ThemePalette | null {
     bg: s.getPropertyValue('--ui-surface').trim() || '#0d1220',
   };
 }
-
 const PALETTE = readPalette();
 const COLOR_BG = (PALETTE && PALETTE.bg) || '#0d1020';
 const COLOR_GRID = 'rgba(147,164,255,0.10)';

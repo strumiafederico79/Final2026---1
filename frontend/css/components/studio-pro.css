@@ -37,7 +37,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 3px 8px;
+  padding: 3px var(--space-2);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 700;
@@ -149,6 +149,7 @@
   justify-content: space-between;
   align-items: center;
 }
+/* audit 2026-12: .pro-flex-between-mb eliminado (viven .pro-flex-between-mb-wrap/-10) */
 .pro-flex-between-mb-10 {
   display: flex;
   justify-content: space-between;
@@ -161,12 +162,12 @@
   align-items: center;
   margin-bottom: var(--space-3);
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .pro-flex-between-center {
   display: flex;
   justify-content: center;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .pro-flex-center-14 {
   display: flex;
@@ -174,6 +175,7 @@
   gap: var(--space-3);
   margin-bottom: var(--space-5);
 }
+/* audit 2026-12: .pro-flex-center-mb eliminado (clase inexistente) */
 .pro-output-row {
   display: flex;
   align-items: center;
@@ -240,13 +242,13 @@
 }
 .pro-flex-1 { flex: 1; }
 .pro-badge-status {
-  padding: 3px 8px;
+  padding: 3px var(--space-2);
   border-radius: var(--radius-sm);
   font-weight: 700;
   font-size: var(--text-sm);
 }
 .pro-badge-status-center {
-  padding: 3px 8px;
+  padding: 3px var(--space-2);
   border-radius: var(--radius-sm);
   font-weight: 800;
   font-size: var(--text-sm);
@@ -330,7 +332,7 @@
   border: 1px solid var(--ui-accent);
 }
 .pro-codec-emulate {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   width: 100%;
 }
 .pro-codec-status {
@@ -338,6 +340,9 @@
   border-radius: var(--radius);
   background: var(--ui-shadow);
   border: 1px solid var(--ui-border);
+}
+.pro-codec-active {
+  color: var(--ui-accent); /* audit 2026-12: fallback duplicado; .pro-codec-stats (muerta) eliminada */
 }
 .pro-codec-stats-label {
   font-size: var(--text-lg);
@@ -370,12 +375,12 @@
 }
 .pro-action-btn-center {
   min-width: 120px;
-  padding: 12px;
+  padding: var(--space-3);
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 .pro-action-btn-b {
   min-width: 130px;
-  padding: 12px;
+  padding: var(--space-3);
   transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 .pro-secondary-b {
@@ -390,7 +395,7 @@
   padding-top: var(--space-3);
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .pro-progress-area {
   margin-top: var(--space-4);
@@ -415,6 +420,9 @@
 }
 .pro-tab-header {
   display: flex;
+  gap: 6px;
+  padding: var(--space-2) 14px;
+  border-bottom: 1px solid var(--ui-border);
   overflow-x: auto;
 }
 .pro-dialog-shell {
@@ -427,8 +435,8 @@
 .pro-title-section {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
 }
 .pro-abx-wrap {
   max-width: 680px;
@@ -479,6 +487,9 @@
 .pro-doctor-300 {
   font-size: var(--text-sm);
 }
+.pro-headline-title {
+  margin: var(--space-1) 0;
+}
 .pro-stereo-caption {
   text-align: center;
 }
@@ -519,8 +530,8 @@
 .pro-table-head {
   display: grid;
   grid-template-columns: 32px 140px 110px 100px 90px 1fr;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   background: var(--ui-panel);
   font-size: var(--text-sm);
   color: var(--ui-muted);
@@ -530,7 +541,7 @@
 .pro-table-row {
   display: grid;
   grid-template-columns: 32px 140px 110px 100px 90px 1fr;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   padding: var(--space-2) 12px;
   border-bottom: 1px solid var(--ui-panel-strong);
@@ -620,14 +631,14 @@
   color: var(--ui-muted);
 }
 .pro-codec-metrics {
-  margin-top: 12px;
+  margin-top: var(--space-3);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   font-size: var(--text-sm);
 }
 .pro-codec-metric-cell {
-  padding: 8px;
+  padding: var(--space-2);
   border-radius: var(--radius-md);
   background: var(--ui-panel);
   border: 1px solid var(--ui-panel-strong);
@@ -649,7 +660,7 @@
 .pro-a-b-compare {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   margin-top: var(--space-2);
 }
@@ -661,7 +672,7 @@
   color: var(--ui-muted);
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  margin-right: 4px;
+  margin-right: var(--space-1);
 }
 
 /* ═══════════════════════════════════════════════════════════

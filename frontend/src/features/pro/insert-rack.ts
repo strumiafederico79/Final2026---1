@@ -4,6 +4,7 @@ import { lgmdm } from '../../core/lgmdm';
 import { byId } from '../../core/dom';
 import { apiUrl } from '../../core/api';
 import { escapeHtml } from '../../core/ui';
+import { playSound } from '../../core/sound'; // audit 2026-12 (soundweaver plan)
 import { getPrefersReducedMotion } from '../../core/utils';
 import {
   CATALOG,
@@ -1177,13 +1178,15 @@ export const proInsertRack: ProInsertRackApi = {
     const root = byId<HTMLElement>('proInsertRack');
     if (root) resetAll(root);
   },
+  // audit 2026-12 (soundweaver): par drawer open/close (panel, no modal).
   open: () => {
-    const root = byId<HTMLElement>('proInsertRack');
+    const root = byId<HTMLElement>('proInsertRack') ?? ensureMounted();
     if (root) {
       root.dataset.hidden = 'false';
       const headerBtn = byId<HTMLElement>('btnToggleInsertRack');
       if (headerBtn) headerBtn.setAttribute('aria-expanded', 'true');
       persistFromDom();
+      playSound('drawer-open');
     }
   },
   close: () => {
@@ -1193,16 +1196,18 @@ export const proInsertRack: ProInsertRackApi = {
       const headerBtn = byId<HTMLElement>('btnToggleInsertRack');
       if (headerBtn) headerBtn.setAttribute('aria-expanded', 'false');
       persistFromDom();
+      playSound('drawer-close');
     }
   },
   toggle: () => {
-    const root = byId<HTMLElement>('proInsertRack');
+    const root = byId<HTMLElement>('proInsertRack') ?? ensureMounted();
     if (root) {
       const isHidden = root.dataset.hidden === 'true';
       root.dataset.hidden = isHidden ? 'false' : 'true';
       const headerBtn = byId<HTMLElement>('btnToggleInsertRack');
       if (headerBtn) headerBtn.setAttribute('aria-expanded', String(isHidden));
       persistFromDom();
+      playSound(isHidden ? 'drawer-open' : 'drawer-close');
     }
   },
   INSERTS,
@@ -1226,25 +1231,35 @@ g.proInsertRack = proInsertRack;
 // se desmonta antes de re-registrar). El flag era cosmético → eliminado
 // (mismo criterio que FIX M-NEW-1/M-NEW-2).
 
-// ── Auto-mount (idempotente) ──────────────────────────────────
-if (document.readyState === 'loading') {
-  document.addEventListener(
-    'DOMContentLoaded',
-    () => {
-      try {
-        mount();
-      } catch (err) {
-        console.debug('[pir] auto-mount failed', err);
-      }
-    },
-    { once: true, signal: rackController.signal },
-  );
-} else {
+// ── Mount diferido ─────────────────────────────────────────────
+// El shell (~119 nodos + listeners de drag) no se construye al boot: se
+// monta en el primer toggle del header o en idle (fallback 1500ms) para
+// que el estado persistido visible aparezca igual. open()/toggle()
+// públicos también montan si falta (ensureMounted, hoisted).
+let rackMounted = false;
+function ensureMounted(): HTMLElement | null {
+  if (rackMounted) return document.getElementById('proInsertRack');
   try {
-    mount();
+    const root = mount();
+    rackMounted = root !== null;
+    return root;
   } catch (err) {
-    console.debug('[pir] auto-mount failed', err);
+    console.debug('[pir] mount failed', err);
+    return null;
   }
+}
+const headerStub = document.getElementById('btnToggleInsertRack');
+headerStub?.addEventListener('click', () => {
+  if (!rackMounted) {
+    ensureMounted();
+    proInsertRack.toggle();
+  }
+}, { once: true, signal: rackController.signal });
+const mountIdle = (): void => { ensureMounted(); };
+if (typeof window.requestIdleCallback === 'function') {
+  window.requestIdleCallback(mountIdle, { timeout: 1500 });
+} else {
+  setTimeout(mountIdle, 1500);
 }
 
 // ── Cleanup al descargar la página ────────────────────────────

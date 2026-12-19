@@ -225,7 +225,6 @@ startDashboard();
   const peakHoldSt: HoldState = { hold: -Infinity, ts: 0, last: 0 };
   const tpHoldSt: HoldState = { hold: -Infinity, ts: 0, last: 0 };
   let clipUntil = 0;
-
   function stepHold(st: HoldState, v: number, now: number): number {
     if (Number.isFinite(v)) {
       if (v >= st.hold) { st.hold = v; st.ts = now; }
@@ -238,7 +237,6 @@ startDashboard();
     st.last = now;
     return st.hold;
   }
-
   function ensureHoldMarker(fillId: string): HTMLElement | null {
     const fill = document.getElementById(fillId);
     const track = fill?.parentElement;
@@ -255,14 +253,12 @@ startDashboard();
     }
     return marker;
   }
-
   const peakMarker = ensureHoldMarker('meterPeakFill');
   const tpMarker = ensureHoldMarker('meterTruePeakFill');
   const holdMarkers: Record<string, HTMLElement | null> = {
     meterPeakFill: peakMarker,
     meterTruePeakFill: tpMarker,
   };
-
   function placeHold(fillId: string, holdDb: number, floor: number, ceiling = 0): void {
     const marker = holdMarkers[fillId];
     if (!marker) return;
@@ -270,14 +266,12 @@ startDashboard();
     marker.style.display = 'block';
     marker.style.bottom = `${clamp01((holdDb - floor) / (ceiling - floor)) * 100}%`;
   }
-
   // Clic limpia el latch de clipping (C4.4: latch hasta clic o ≥2 s).
   ['meterPeakFill', 'meterTruePeakFill', 'meterPeakReadout', 'meterTruePeakReadout'].forEach((id) => {
     const el = document.getElementById(id);
     el?.addEventListener('pointerdown', () => { clipUntil = 0; });
     el?.parentElement?.addEventListener('pointerdown', () => { clipUntil = 0; });
   });
-
   function update(payload: MetricsEvent): void {
     const m = payload.metrics || {};
     const peak = Number(m.peak_db);
@@ -496,7 +490,6 @@ function teardownLiveMeters(): void {
   // archivo y mataba el dashboard entero (ver subscribeDashboardMetrics). La
   // liberación real es releaseDashboardMetrics(), en unload.
 }
-
 function releaseDashboardMetrics(): void {
   const api = (lg().meters = lg().meters || {}) as Record<string, unknown>;
   const unsub = (api.__unsubMetrics as (() => void) | undefined) ?? unsubscribeMetrics;

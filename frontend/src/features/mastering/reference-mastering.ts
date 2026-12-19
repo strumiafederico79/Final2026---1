@@ -1,3 +1,4 @@
+import { playSound } from '../../core/sound';
 import type { JobId } from '../../core/state';
 import { formatParamValue } from '../ai/param-format';
 import { audioEngine } from '../../core/audio-engine';
@@ -97,7 +98,6 @@ function referenceState(): ReferenceStateObj {
 // y en stopRefPreview para invalidar un tick en vuelo (que tras su await ya
 // no debe publicar estado ni re-agendarse).
 let referencePollSeq = 0;
-
 
 const REF_PARAM_LABELS: Record<string, string> = {
   eq_max_boost_db: 'EQ Boost máx',
@@ -733,6 +733,9 @@ async function submitReferenceMasterJob(): Promise<void> {
             : '▶ Reproduciendo preview…';
         }
         drawEqCurve(msg.eq_curve as Array<{ freq_hz: number; gain_db: number }>);
+      } else if (msg.event === 'pong') {
+        // WS8: vida confirmada por el backend — refLastActivityAt ya se
+        // actualizó al entrar a onmessage, el watchdog de 30s no cierra.
       } else if (msg.event === 'chunk') {
         wsChannels = (msg.channels as number) || 2;
         wsSr = (msg.sample_rate as number) || 44100;
@@ -879,7 +882,6 @@ const REF_JOB_POLL_MAX_MS = 15000;
 const REF_JOB_POLL_REQUEST_TIMEOUT_MS = 5000;
 const REF_JOB_POLL_DEADLINE_MS = 10 * 60 * 1000;
 const REF_JOB_POLL_MAX_FAILURES = 5;
-
 function startReferencePolling(jobId: string): void {
   const st = lgState();
   const seq = ++referencePollSeq;
@@ -887,7 +889,6 @@ function startReferencePolling(jobId: string): void {
   let pollFailures = 0;
   let timer: number | null = null;
   const startedAt = Date.now();
-
   function stopPoll(): void {
     const isCurrent = seq === referencePollSeq;
     if (isCurrent) referencePollSeq++;
@@ -895,7 +896,6 @@ function startReferencePolling(jobId: string): void {
     timer = null;
     if (isCurrent) st.referencePollInterval = null;
   }
-
   function schedule(): void {
     if (seq !== referencePollSeq) return;
     const delay = pollFailures === 0
@@ -904,7 +904,6 @@ function startReferencePolling(jobId: string): void {
     timer = window.setTimeout(() => { void tick(); }, delay);
     st.referencePollInterval = timer;
   }
-
   async function tick(): Promise<void> {
     if (seq !== referencePollSeq) return;
     if (Date.now() - startedAt >= REF_JOB_POLL_DEADLINE_MS) {
@@ -978,7 +977,6 @@ function startReferencePolling(jobId: string): void {
             }
           }, 'app-master-download');
         }
-
         let abBtn = document.getElementById('btnRefAB') as HTMLButtonElement | null;
         if (!abBtn) {
           abBtn = document.createElement('button');
@@ -1013,8 +1011,14 @@ function startReferencePolling(jobId: string): void {
               console.debug('A/B error:', e);
               lgUi().showToast?.((e as Error).message || 'Error al cargar master', 'error');
             }
-          });
-        }
+          } catch (e) {
+            btnEl.textContent = '⚠ Reintentar A/B';
+            btnEl.disabled = false;
+            console.debug('A/B error:', e);
+            lgUi().showToast?.((e as Error).message || 'Error al cargar master', 'error');
+          }
+        });
+      }
 
         const rBtn = reqButton('btnReport', '08-reference-mastering');
         rBtn.style.display = 'block';
@@ -1075,30 +1079,45 @@ function startReferencePolling(jobId: string): void {
       }
     }
   }
-
   schedule();
 }
 
 // ── Render del match con referencia ──────────────────────────────────
 
+// Coerción numérica defensiva (3.5): los valores llegan de JSON del backend
+// y se interpolan en innerHTML o se les llama .toFixed(). No-finito, no
+// numérico o vacío ⇒ null / '--', nunca el string crudo del payload.
+function _numOrNull(v: unknown): number | null {
+  if (v == null || (typeof v === 'string' && v.trim() === '')) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function _numText(v: unknown): string {
+  const n = _numOrNull(v);
+  return n === null ? '--' : String(n);
+}
+
 function _matchBarRow(label: string, ownVal: number | null | undefined, refVal: number | null | undefined, unit: string, closeThresholdAbs: number, fmt?: (v: number) => string): string {
   const fmtFn = fmt || ((v: number) => v.toString());
-  if (ownVal == null || refVal == null) return '';
-  const diff = Math.abs(ownVal - refVal);
+  const ownN = _numOrNull(ownVal);
+  const refN = _numOrNull(refVal);
+  if (ownN === null || refN === null) return '';
+  const diff = Math.abs(ownN - refN);
   const ok = diff <= closeThresholdAbs;
-  const lo = Math.min(ownVal, refVal, 0) - Math.abs(refVal || 1) * 0.15;
-  const hi = Math.max(ownVal, refVal, 0) + Math.abs(refVal || 1) * 0.15;
+  const lo = Math.min(ownN, refN, 0) - Math.abs(refN || 1) * 0.15;
+  const hi = Math.max(ownN, refN, 0) + Math.abs(refN || 1) * 0.15;
   const range = hi - lo || 1;
-  const ownPct = Math.max(0, Math.min(100, ((ownVal - lo) / range) * 100));
-  const refPct = Math.max(0, Math.min(100, ((refVal - lo) / range) * 100));
+  const ownPct = Math.max(0, Math.min(100, ((ownN - lo) / range) * 100));
+  const refPct = Math.max(0, Math.min(100, ((refN - lo) / range) * 100));
   return `
   <div class="match-bar-row">
     <div class="match-bar-label">${ok ? '✓' : '⚠'} ${label}</div>
     <div class="match-bar-track">
-      <div class="match-bar-marker match-bar-ref" style="left:${refPct}%" title="Referencia: ${fmtFn(refVal)}${unit}"></div>
+      <div class="match-bar-marker match-bar-ref" style="left:${refPct}%" title="Referencia: ${fmtFn(refN)}${unit}"></div>
       <div class="match-bar-fill" style="width:${ownPct}%"></div>
     </div>
-    <div class="match-bar-values">${fmtFn(ownVal)}${unit} <span class="lgjs-s-7bdef099">vs ref ${fmtFn(refVal)}${unit}</span></div>
+    <div class="match-bar-values">${fmtFn(ownN)}${unit} <span class="lgjs-s-7bdef099">vs ref ${fmtFn(refN)}${unit}</span></div>
   </div>`;
 }
 
@@ -1123,8 +1142,8 @@ function renderReferenceAnalysisPanel(refAnalysis: Record<string, unknown> | und
   const esc = lg().ui?.escapeHtml || escapeHtmlCore;
 
   const specBarsHtml = SPEC_BANDS.map((b) => {
-    const rv = spec[b.key] ?? null;
-    const sv = ownSpec[b.key] ?? null;
+    const rv = _numOrNull(spec[b.key]);
+    const sv = _numOrNull(ownSpec[b.key]);
     if (rv === null) return '';
     const refPct = Math.max(4, ((rv - minRef) / range) * 100);
     const srcPct = sv !== null ? Math.max(4, ((sv - minRef) / range) * 100) : null;
@@ -1151,21 +1170,23 @@ function renderReferenceAnalysisPanel(refAnalysis: Record<string, unknown> | und
     { label: 'LUFS', ownVal: ownAnalysis?.lufs, refVal: refAnalysis.lufs, unit: ' LUFS', fmt: (v: number) => v.toFixed(1) },
   ];
   const dynRows = dynMetrics.map((m) => {
-    if (m.refVal == null) return '';
-    const diff = m.ownVal != null ? ((m.refVal as number) - (m.ownVal as number)) : null;
+    const refN = _numOrNull(m.refVal);
+    if (refN === null) return '';
+    const ownN = _numOrNull(m.ownVal);
+    const diff = ownN !== null ? refN - ownN : null;
     const dc = diff === null ? '' : Math.abs(diff) < 1 ? 'var(--ui-good)' : Math.abs(diff) < 3 ? 'var(--ui-warn)' : 'var(--ui-danger)';
     return `<div class="lgjs-s-8f2ca087">
       <span class="lgjs-s-57f9e31d">${m.label}</span>
-      <span><span class="lgjs-s-8b7bf11b">${m.ownVal != null ? m.fmt(m.ownVal as number) + m.unit : '--'}</span>
+      <span><span class="lgjs-s-8b7bf11b">${ownN !== null ? m.fmt(ownN) + m.unit : '--'}</span>
       <span class="lgjs-s-2a8d43fd">→</span>
-      <span class="lgjs-s-b04dd70a">${m.fmt(m.refVal as number)}${m.unit}</span>
+      <span class="lgjs-s-b04dd70a">${m.fmt(refN)}${m.unit}</span>
       ${diff !== null ? `<span style="color:${dc};margin-left:.35rem;font-family:var(--mono)">(${diff >= 0 ? '+' : ''}${diff.toFixed(1)})</span>` : ''}
       </span>
     </div>`;
   }).join('');
 
-  const ownCorr = ownAnalysis?.stereo_correlation as number | undefined ?? null;
-  const refCorr = refAnalysis.stereo_correlation as number | undefined ?? null;
+  const ownCorr = _numOrNull(ownAnalysis?.stereo_correlation);
+  const refCorr = _numOrNull(refAnalysis.stereo_correlation);
   const stereoRow = (ownCorr !== null && refCorr !== null)
     ? `<div class="lgjs-s-f6b7e75c">
         <span class="lgjs-s-57f9e31d">Correlación estéreo</span>
@@ -1176,9 +1197,9 @@ function renderReferenceAnalysisPanel(refAnalysis: Record<string, unknown> | und
 
   const bg = (rm?.band_gains_applied as Record<string, number>) || {};
   const BAND_LABELS: Record<string, string> = { sub: 'Sub', bass: 'Graves', low_mid: 'Low-Mid', mid: 'Medios', high_mid: 'High-Mid', presence: 'Presencia', air: 'Aire' };
-  const bgApplied = Object.entries(bg).filter(([, v]) => Math.abs(v) >= 0.1);
+  const bgApplied = Object.entries(bg).filter(([, v]) => { const n = _numOrNull(v); return n !== null && Math.abs(n) >= 0.1; });
   const bgHtml = bgApplied.length
-    ? `<div class="lgjs-s-432d224b">Ajustes manuales aplicados: ${bgApplied.map(([k, v]) => `<span style="color:${v > 0 ? 'var(--ui-good)' : 'var(--ui-danger)'}"><b>${BAND_LABELS[k] || k}</b> ${v > 0 ? '+' : ''}${v.toFixed(1)} dB</span>`).join(' · ')}</div>`
+    ? `<div class="lgjs-s-432d224b">Ajustes manuales aplicados: ${bgApplied.map(([k, v]) => { const n = _numOrNull(v) as number; return `<span style="color:${n > 0 ? 'var(--ui-good)' : 'var(--ui-danger)'}"><b>${esc(BAND_LABELS[k] || k)}</b> ${n > 0 ? '+' : ''}${n.toFixed(1)} dB</span>`; }).join(' · ')}</div>`
     : '';
 
   const msEqCurveMid = rm?.eq_curve_mid_db as Array<{ freq_hz: number; gain_db: number }> | undefined;
@@ -1299,8 +1320,8 @@ function renderReferenceMatch(
   }).join('');
 
   const stereoRows = ['low', 'mid', 'high'].map((name) => {
-    const k = stereoBands[name];
-    if (k === undefined) return '';
+    const k = _numOrNull(stereoBands[name]);
+    if (k === null) return '';
     const label = name === 'low' ? 'Graves' : name === 'mid' ? 'Medios' : 'Agudos';
     const pctBar = Math.max(0, Math.min(100, ((k - 0.5) / 1.0) * 100));
     const ok = Math.abs(k - 1.0) < 0.35;
@@ -1548,11 +1569,11 @@ function openMultiRefModal(): void {
 
   const modal = document.createElement('div');
   modal.id = 'multiRefModal';
-  modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.8);display:flex;align-items:center;justify-content:center;';
+  modal.className = 'multi-ref-modal';
+  playSound('modal-open-rise');
 
   const box = document.createElement('div');
   box.style.cssText = 'background:var(--ui-surface,#1a1a2e);border-radius:12px;padding:24px;max-width:600px;width:90%;max-height:80vh;overflow-y:auto;border:1px solid var(--ui-border,#333);';
-
   box.innerHTML = `
     <h2 style="margin:0 0 16px;color:var(--ui-text,#e0e0e0);">🎯 Matching Timbral Multivariable</h2>
     <p style="font-size:var(--text-md);color:var(--ui-muted,#aaa);margin-bottom:16px;">
@@ -1579,7 +1600,7 @@ function openMultiRefModal(): void {
     const idx = refData.length;
     refData.push({ file: null, weight: 1.0 });
     const slot = document.createElement('div');
-    slot.style.cssText = 'display:flex;align-items:center;gap:8px;margin:6px 0;padding:8px;border-radius:6px;background:rgba(255,255,255,0.03);';
+    slot.className = 'multi-ref-slot';
     slot.innerHTML = `
       <input type="file" accept="audio/*" class="multi-ref-file" style="flex:1;font-size:var(--text-2xs);" />
       <label style="font-size:var(--text-2xs);color:var(--ui-muted,#aaa);">Peso:</label>
@@ -1605,13 +1626,14 @@ function openMultiRefModal(): void {
   addSlot();
   addSlot();
 
-  box.querySelector('#multiRefCancelBtn')?.addEventListener('click', () => modal.remove());
+  box.querySelector('#multiRefCancelBtn')?.addEventListener('click', () => { playSound('modal-close-fall'); modal.remove(); });
   box.querySelector('#multiRefSubmitBtn')?.addEventListener('click', async () => {
     const valid = refData.filter((r) => r.file);
     if (valid.length < 2) {
       lgUi().showStatus?.(null, 'Subí al menos 2 referencias.', 'error');
       return;
     }
+    playSound('modal-close-fall');
     modal.remove();
     lgUi().clearResults?.();
     lgUi().showStatus?.(null, 'Multi-reference mastering…', 'processing');

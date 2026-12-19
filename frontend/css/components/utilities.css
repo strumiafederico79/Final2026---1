@@ -76,7 +76,7 @@
         display: none;
       }
 
-      
+      /* audit 2026-12: .inline-note eliminado (vive .lg-inline-note) */
       .scroll-panel {
         max-height: 180px;
         overflow-y: auto;
@@ -91,11 +91,11 @@
         color: var(--ui-muted);
       }
 
-      
+      /* audit 2026-12: .grid-2cols eliminado (vive .grid-2cols-tight) */
       .small-text {
         font-size: var(--text-xs);
         color: var(--ui-muted);
-        line-height: 1.5;
+        line-height: 1.45; /* audit 2026-12: 1.5→1.45, ganaba lgmdm.css */
       }
 
       .button-row {
@@ -118,7 +118,7 @@
       .skeleton-loader {
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: var(--space-2);
         padding: var(--space-4);
       }
       .skeleton-line {
@@ -203,7 +203,7 @@
         border-color: rgba(167, 139, 250, 0.75);
       }
 
-      
+      /* audit 2026-12: .drop-zone-icon eliminado (vive .drop-zone-icon-wrap) */
       .drop-zone-ref p {
         margin: 0;
         font-size: var(--text-sm);
@@ -534,7 +534,6 @@
         display: inline-flex;
         align-items: center;
       }
-
       .link-inline:hover {
         color: rgba(167, 139, 250, 0.95);
       }
@@ -544,6 +543,9 @@
       }
 
       .checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 6px; /* audit 2026-12: space-2→6px, ganaba lgmdm.css */
         font-size: var(--text-sm);
       }
 
@@ -563,12 +565,15 @@
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
       }
-
       .preset-btn {
         text-align: center;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        min-height: 38px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
       }
 
       .preset-btn:hover,
@@ -619,7 +624,6 @@
       }
 
       /* ─ Workflow rail ─ */
-
       /* ─ Studio process card override in the main content ─ */
       .content .process-card {
         background: transparent;

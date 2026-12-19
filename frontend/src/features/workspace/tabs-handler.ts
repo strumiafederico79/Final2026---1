@@ -3,6 +3,7 @@ import { lgmdm } from '../../core/lgmdm';
 
 import { bindOnce } from '../../core/ui';
 import { storage } from '../../core/storage';
+import { ensureCadenaFragment } from './cadena-fragment';
 
 interface TabState {
   activeTab: string;
@@ -51,6 +52,9 @@ function loadMixerTab(): Promise<void> {
 
 function selectTabInternal(tabName: string): void {
   const normalized = VALID_TABS.includes(tabName) ? tabName : 'pane-mastering-ref';
+  if (normalized === 'pane-cadena' || normalized === 'pane-salida') {
+    void ensureCadenaFragment().catch(() => {});
+  }
   // No teardown of the preview when going to the Mixer: activateMixerMode
   // manages its own previewEngine. Calling teardown here would destroy the
   // mixer's engine before it can use it (race Mixer ↔ preview).
@@ -154,6 +158,11 @@ function initTabs(): void {
       const preloadMixer = (): void => { void loadMixerTab().catch(() => { /* selectTabInternal reintenta al click */ }); };
       tab.addEventListener('pointerenter', preloadMixer, { once: true, signal });
       tab.addEventListener('focus', preloadMixer, { once: true, signal });
+    }
+    if (tab.dataset.pane === 'pane-cadena' || tab.dataset.pane === 'pane-salida') {
+      const preloadCadena = (): void => { void ensureCadenaFragment().catch(() => {}); };
+      tab.addEventListener('pointerenter', preloadCadena, { once: true, signal });
+      tab.addEventListener('focus', preloadCadena, { once: true, signal });
     }
     tab.addEventListener('keydown', (rawE) => {
       const e = rawE as KeyboardEvent;

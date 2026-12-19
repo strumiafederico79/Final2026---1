@@ -1,19 +1,19 @@
 /* LGMDM REBUILD 01 — authoritative visual system */
 
-:root {
-  color-scheme: dark;
-}
+/* audit 2026-12: color-scheme movido a themes-professional.css por tema
+   (dark en :root + light en el tema light) — el :root fijo dejaba los
+   controles nativos oscuros en el tema light. */
 
 :root[data-theme="light"] {
   color-scheme: light;
 }
-
 .drop-zone small,
 .small-text {
   font-size: var(--text-xs);
   color: var(--ui-muted);
   line-height: 1.45;
 }
+/* .small-text: canónico en utilities.css (auditoría 2026-12) */
 
 .file-name {
   font-size: var(--text-xs);
@@ -24,27 +24,18 @@
   white-space: nowrap;
 }
 
-.file-size-warn {
-  font-size: var(--text-xs);
-  color: var(--ui-danger);
-}
 
-.param label,
-.field-group,
-.ref-match-option,
-.toggle-label,
-.checkbox-row {
+
+.param label, .field-group, .ref-match-option{
   font-size: var(--text-xs);
   color: var(--ui-muted);
 }
-
 .checkbox-row {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   cursor: pointer;
 }
-
 .space-top-sm,
 .mt-sm {
   margin-top: 8px;
@@ -75,7 +66,6 @@
   align-items: center;
   gap: 8px;
 }
-
 .lg-transport-btn,
 .lg-ghost-btn,
 .lg-primary-btn {
@@ -104,6 +94,20 @@
   border-color: color-mix(in srgb, var(--ui-accent) 42%, var(--ui-border));
 }
 
+/* audit 2026-12: .lg-waveform/.lg-spectrum/.lgmdm-visualizer/
+   .visualizer-container/.analyzer-card eliminadas (clases inexistentes;
+   viven .lg-spectrum-panel/.lg-spectrum-stage/.lg-wave-panel). */
+.lg-chain-node {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: 1 1 135px;
+  min-width: 110px;
+  text-align: left;
+}
+.lg-chain-node.output {
+  color: var(--ui-accent-2);
+}
 .analysis-workspace.active {
   display: grid;
   gap: var(--space-2);
@@ -117,15 +121,15 @@
 .hidden, .hidden-panel {
   display: none;
 }
+/* audit 2026-12: .lgjs-hidden (inexistente) y .hidden-panel (duplicado de
+   utilities.css) eliminados de este grupo. */
 
 /* FIX revisión MEDIO-5: el bloque #auth-user-bar (6 props) y el clon
    #auth-user-bar[hidden] que vivían acá estaban muertos — header.css:172/187
    define lo mismo con !important (mismos valores) y gana en la cascada. */
-
 .auth-user-name {
   max-width: 140px;
 }
-
 .auth-logout-btn {
   height: 26px;
   padding: 0 8px;
@@ -137,7 +141,6 @@
   align-items: center;
   justify-content: center;
 }
-
 .auth-admin-btn,
 #admin-panel-btn {
   display: inline-flex;
@@ -155,12 +158,6 @@
   transition: color, background, border, outline-color, box-shadow, text-shadow, transform, opacity, filter, backdrop-filter, fill, stroke .18s ease;
 }
 
-.auth-admin-btn:hover,
-#admin-panel-btn:hover {
-  background: var(--ui-warn-glow);
-  border-color: var(--ui-warn);
-  color: var(--ui-text);
-}
 
 .spectrum-freq-scale {
   font-size: var(--text-xs);

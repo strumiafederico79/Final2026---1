@@ -149,11 +149,9 @@ const workerCode = `
 
 let eqWorker: Worker | null = null;
 let eqWorkerUrl: string | null = null;
-let eqCallback: ((result: EqCurveResult) => void) | null = null;
-// FIX M-NEW-11: contador de requests para correlacionar postMessage→callback.
-// Antes, si computeEQCurve se llamaba dos veces seguidas (slider rápido),
-// el segundo callback pisaba el primero → el primer postMessage respondía
-// pero onmessage usaba el callback del segundo (el primero se perdía).
+// FIX M-NEW-11: contador de requests para correlacionar postMessage→callback
+// (sin esto, dos computeEQCurve seguidas hacían que el 2º callback pisara
+// al primero). audit 2026-12: `eqCallback` eliminado — era write-only.
 let eqRequestId = 0;
 let eqPendingCallback: ((result: EqCurveResult) => void) | null = null;
 let eqPendingId = 0;
@@ -185,114 +183,11 @@ function computeEQCurve(params: EqParams & { SR: number; W: number }, callback: 
   eqRequestId++;
   eqPendingId = eqRequestId;
   eqPendingCallback = callback;
-  eqCallback = callback; // compatibilidad con callers que lean eqCallback
   getWorker().postMessage(params);
 }
 
-// ── Funciones de respuesta síncronas (fallback) ────────────────────────
-
-function peakResponseSync(f: number, freq: number, gainDb: number, q: number, SR: number): number {
-  if (gainDb === 0) return 0;
-  const A = Math.pow(10, gainDb / 40);
-  const w0 = (2 * Math.PI * freq) / SR;
-  const alpha = Math.sin(w0) / (2 * q);
-  const b0 = 1 + alpha * A;
-  const b1 = -2 * Math.cos(w0);
-  const b2 = 1 - alpha * A;
-  const a0 = 1 + alpha / A;
-  const a1 = -2 * Math.cos(w0);
-  const a2 = 1 - alpha / A;
-  const w = (2 * Math.PI * f) / SR;
-  const cosW = Math.cos(w);
-  const sinW = Math.sin(w);
-  const numR = b0 / a0 + (b1 / a0) * cosW + (b2 / a0) * Math.cos(2 * w);
-  const numI = (b1 / a0) * sinW + (b2 / a0) * Math.sin(2 * w);
-  const denR = 1 + (a1 / a0) * cosW + (a2 / a0) * Math.cos(2 * w);
-  const denI = (a1 / a0) * sinW + (a2 / a0) * Math.sin(2 * w);
-  const mag = Math.sqrt((numR * numR + numI * numI) / (denR * denR + denI * denI));
-  return 20 * Math.log10(mag + 1e-12);
-}
-
-function hpResponseSync(f: number, cutoff: number): number {
-  if (f <= 0) return -100;
-  const r = f / cutoff;
-  return 20 * Math.log10((r * r) / (Math.sqrt(1 + r * r * r * r) + 1e-12) + 1e-12);
-}
-
-function lpResponseSync(f: number, cutoff: number | null): number {
-  if (!cutoff || f <= 0) return 0;
-  const r = f / cutoff;
-  return 20 * Math.log10(1 / (Math.sqrt(1 + r * r * r * r) + 1e-12) + 1e-12);
-}
-
-function highShelfResponseSync(f: number, cutoff: number, gainDb: number, SR: number): number {
-  if (gainDb === 0) return 0;
-  const A = Math.pow(10, gainDb / 40);
-  const w0 = (2 * Math.PI * cutoff) / SR;
-  const cosW0 = Math.cos(w0);
-  const sinW0 = Math.sin(w0);
-  const alpha = (sinW0 / 2) * Math.sqrt(2);
-  const sqrtA = Math.sqrt(A);
-  const b0 = A * (A + 1 + (A - 1) * cosW0 + 2 * sqrtA * alpha);
-  const b1 = -2 * A * (A - 1 + (A + 1) * cosW0);
-  const b2 = A * (A + 1 + (A - 1) * cosW0 - 2 * sqrtA * alpha);
-  const a0 = A + 1 - (A - 1) * cosW0 + 2 * sqrtA * alpha;
-  const a1 = 2 * (A - 1 - (A + 1) * cosW0);
-  const a2 = A + 1 - (A - 1) * cosW0 - 2 * sqrtA * alpha;
-  const w = (2 * Math.PI * f) / SR;
-  const cosW = Math.cos(w);
-  const sinW = Math.sin(w);
-  const numR = b0 / a0 + (b1 / a0) * cosW + (b2 / a0) * Math.cos(2 * w);
-  const numI = (b1 / a0) * sinW + (b2 / a0) * Math.sin(2 * w);
-  const denR = 1 + (a1 / a0) * cosW + (a2 / a0) * Math.cos(2 * w);
-  const denI = (a1 / a0) * sinW + (a2 / a0) * Math.sin(2 * w);
-  const mag = Math.sqrt((numR * numR + numI * numI) / (denR * denR + denI * denI));
-  return 20 * Math.log10(mag + 1e-12);
-}
-
-function lowShelfResponseSync(f: number, cutoff: number, gainDb: number, SR: number): number {
-  if (gainDb === 0) return 0;
-  const A = Math.pow(10, gainDb / 40);
-  const w0 = (2 * Math.PI * cutoff) / SR;
-  const cosW0 = Math.cos(w0);
-  const sinW0 = Math.sin(w0);
-  const alpha = (sinW0 / 2) * Math.sqrt(2);
-  const sqrtA = Math.sqrt(A);
-  const b0 = A * (A + 1 - (A - 1) * cosW0 + 2 * sqrtA * alpha);
-  const b1 = 2 * A * (A - 1 - (A + 1) * cosW0);
-  const b2 = A * (A + 1 - (A - 1) * cosW0 - 2 * sqrtA * alpha);
-  const a0 = A + 1 + (A - 1) * cosW0 + 2 * sqrtA * alpha;
-  const a1 = -2 * (A - 1 + (A + 1) * cosW0);
-  const a2 = A + 1 + (A - 1) * cosW0 - 2 * sqrtA * alpha;
-  const w = (2 * Math.PI * f) / SR;
-  const cosW = Math.cos(w);
-  const sinW = Math.sin(w);
-  const numR = b0 / a0 + (b1 / a0) * cosW + (b2 / a0) * Math.cos(2 * w);
-  const numI = (b1 / a0) * sinW + (b2 / a0) * Math.sin(2 * w);
-  const denR = 1 + (a1 / a0) * cosW + (a2 / a0) * Math.cos(2 * w);
-  const denI = (a1 / a0) * sinW + (a2 / a0) * Math.sin(2 * w);
-  const mag2 = Math.sqrt((numR * numR + numI * numI) / (denR * denR + denI * denI));
-  return 20 * Math.log10(mag2 + 1e-12);
-}
-
-function calculateEQSync(params: EqParams, SR: number, W: number): number[] {
-  const { hp, lp, air, shelfFreq, lowShelfGain, lowShelfFreq, bands } = params;
-  const freqs: number[] = [];
-  for (let i = 0; i < W; i++) {
-    freqs.push(Math.pow(10, Math.log10(20) + (i / (W - 1)) * (Math.log10(20000) - Math.log10(20))));
-  }
-  const gains = freqs.map((f) => {
-    let g = hpResponseSync(f, hp);
-    if (lp) g += lpResponseSync(f, lp);
-    bands.forEach((b) => {
-      g += peakResponseSync(f, b.freq, b.gain, b.q, SR);
-    });
-    g += highShelfResponseSync(f, shelfFreq || 8000, air, SR);
-    g += lowShelfResponseSync(f, lowShelfFreq || 100, lowShelfGain, SR);
-    return g;
-  });
-  return gains;
-}
+// audit 2026-12: bloque "respuestas síncronas (fallback)" eliminado — 6
+// funciones con 0 callers (la curva se calcula solo vía worker).
 
 // ── getEQParams — lee los sliders del DOM ─────────────────────────────
 
@@ -480,18 +375,26 @@ eqSliderIds.forEach((id) => {
   document.getElementById(id)?.addEventListener('input', scheduleEQCurve, { signal });
 });
 document.getElementById('s-lp-bypass')?.addEventListener('change', scheduleEQCurve, { signal });
-
 // Top-level draw must never abort module evaluation: a missing/renamed EQ
 // slider would otherwise kill every module imported after this one.
 try { drawEQCurve(); } catch (err) { console.error('[eq-waveform] initial draw failed:', err); }
-
 // F5.5 — ResizeObserver DPR-aware para eqCurveCanvas.
 const _eqCanvas = document.getElementById('eqCurveCanvas') as HTMLCanvasElement | null;
 let _eqResizeCleanup: (() => void) | null = null;
-if (_eqCanvas && typeof window.setupCanvasResize === 'function') {
-  _eqResizeCleanup = window.setupCanvasResize(_eqCanvas, () => {
-    drawEQCurve();
-  });
+const initEqDraw = (): void => {
+  try { drawEQCurve(); } catch (err) { console.error('[eq-waveform] initial draw failed:', err); }
+  const canvas = document.getElementById('eqCurveCanvas') as HTMLCanvasElement | null;
+  if (canvas && !_eqResizeCleanup && typeof window.setupCanvasResize === 'function') {
+    _eqResizeCleanup = window.setupCanvasResize(canvas, () => {
+      drawEQCurve();
+    });
+  }
+};
+window.addEventListener('lgmdm:cadena-injected', () => initEqDraw(), { once: true });
+if (typeof window.requestIdleCallback === 'function') {
+  window.requestIdleCallback(initEqDraw, { timeout: 1000 });
+} else {
+  setTimeout(initEqDraw, 0);
 }
 
 // ── Waveform ───────────────────────────────────────────────────────────

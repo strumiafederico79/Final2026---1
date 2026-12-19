@@ -31,6 +31,7 @@ function setWorkspace(name: string, persist = true): void {
       try { lgmdm().analysis?.redraw?.(); } catch { /* ignore */ }
     });
   }
+  if (name === 'presets') buildPresetCards();
   try {
     const u = new URL(window.location.href);
     u.searchParams.set('workspace', name);
@@ -52,6 +53,32 @@ function ensurePlaceholder(slotId: string, text: string): void {
 }
 
 let wsController: AbortController | null = null;
+
+// Las 19 tarjetas del workspace Presets se construyen la primera vez que se
+// activa ese workspace (antes: 76 nodos + 19 listeners en cada boot).
+let presetCardsBuilt = false;
+function buildPresetCards(): void {
+  if (presetCardsBuilt) return;
+  const presetGrid = document.getElementById('workspacePresetGrid');
+  if (!presetGrid) return;
+  presetCardsBuilt = true;
+  const presetSource = Array.from(document.querySelectorAll<HTMLElement>('#presetGrid [data-preset]'));
+  const signal = wsController?.signal;
+  presetSource.forEach((src) => {
+    const card = document.createElement('div');
+    card.className = 'lg-workspace-preset-card';
+    const title = document.createElement('strong');
+    title.textContent = src.textContent.trim();
+    const note = document.createElement('small');
+    note.textContent = 'Aplicar preset al motor y volver a consola.';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'APLICAR PRESET';
+    btn.addEventListener('click', () => { src.click(); setWorkspace('console'); }, signal ? { signal } : undefined);
+    card.append(title, note, btn);
+    presetGrid.appendChild(card);
+  });
+}
 
 function initWorkspaceTabs(): void {
   // FIX M1/M3: idempotency flag on window.LGMDM (survives HMR) + AbortController.
@@ -95,26 +122,7 @@ function initWorkspaceTabs(): void {
   // (esas clases no existen en el DOM; el wiring real es initSignalFlowRibbon
   // sobre .dsp-node en master-visual-suite).
   ensurePlaceholder('presetGrid', 'Los presets aparecerán aquí cuando estén disponibles.');
-
-  // Build the preset workspace from the already-wired preset buttons.
-  const presetSource = Array.from(document.querySelectorAll<HTMLElement>('#presetGrid [data-preset]'));
-  const presetGrid = document.getElementById('workspacePresetGrid');
-  if (presetGrid) {
-    presetSource.forEach((src) => {
-      const card = document.createElement('div');
-      card.className = 'lg-workspace-preset-card';
-      const title = document.createElement('strong');
-      title.textContent = src.textContent.trim();
-      const note = document.createElement('small');
-      note.textContent = 'Aplicar preset al motor y volver a consola.';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.textContent = 'APLICAR PRESET';
-      btn.addEventListener('click', () => { src.click(); setWorkspace('console'); }, { signal });
-      card.append(title, note, btn);
-      presetGrid.appendChild(card);
-    });
-  }
+  // Las tarjetas del workspace se construyen lazily en setWorkspace('presets').
 
   // Default to console; restore only known workspace values.
   let initial = 'console';

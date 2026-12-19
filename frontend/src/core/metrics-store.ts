@@ -70,9 +70,14 @@ function normalize(metrics: unknown): MetricsSnapshot | null {
     if (Array.isArray(bands)) copy.spectrum = bands.slice();
   }
   const chain = (copy.chain_meters || copy.chainMeters || {}) as ChainMeters;
-  const comp = chain.comp || (copy.comp_meters as ChainMeter) || {};
-  const limiter = chain.limiter || (copy.limiter_meters as ChainMeter) || {};
-  const glue = chain.glue || (copy.glue_meters as ChainMeter) || {};
+  // audit 2026-12 (GR live): conviven tres shapes — el job completo publica
+  // "chain_meters"; el preview (timeline-meters.ts) publica el chain muestreado
+  // en vivo bajo "meters" y el chain plano del backend en top-level ("comp"/
+  // "glue"/"limiter"). Unificar las tres para que los *_gr_db siempre existan.
+  const live = (copy.meters as ChainMeters | undefined) || {};
+  const comp = live.comp || chain.comp || (copy.comp as ChainMeter | undefined) || (copy.comp_meters as ChainMeter) || {};
+  const limiter = chain.limiter || (copy.limiter as ChainMeter | undefined) || (copy.limiter_meters as ChainMeter) || {};
+  const glue = live.glue || chain.glue || (copy.glue as ChainMeter | undefined) || (copy.glue_meters as ChainMeter) || {};
   if (copy.comp_gr_db == null && comp.gr_db != null) copy.comp_gr_db = Number(comp.gr_db);
   if (copy.limiter_gr_db == null && limiter.gr_db != null) copy.limiter_gr_db = Number(limiter.gr_db);
   if (copy.glue_gr_db == null && glue.gr_db != null) copy.glue_gr_db = Number(glue.gr_db);

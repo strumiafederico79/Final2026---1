@@ -97,7 +97,6 @@ const sliders: Array<[string, string, Fmt]> = (SLIDERS_META as readonly SliderMe
 // restablecer · rueda = ±paso, Shift+rueda = fino · tooltip valor+unidad.
 // P1.6/R7.12: modificadores descubribles vía tooltip/title, nunca silenciosos.
 // P1.2: respuesta en el evento `input` (sin esperar al hilo de audio).
-
 const TIP_ID = 'lgmdm-slider-tip';
 let tipEl = document.getElementById(TIP_ID) as HTMLElement | null;
 if (!tipEl) {
@@ -115,12 +114,10 @@ const sliderTip: HTMLElement = tipEl;
 let tipTimer = 0;
 let tipFor: HTMLInputElement | null = null;
 let tipVisible = false;
-
 const tipText = (f: string): string =>
   f + '\nDoble clic/Ctrl+clic: restablecer · Shift+arrastrar: fino · Rueda: ±paso · Clic derecho: menú';
 const titleText = (f: string): string =>
   f + ' · Doble clic o Ctrl+clic: restablecer · Shift+arrastrar: fino · Clic derecho: menú';
-
 function showTip(s: HTMLInputElement, formatted: string): void {
   const r = s.getBoundingClientRect();
   const cx = Math.min(Math.max(r.left + r.width / 2, 110), window.innerWidth - 110);
@@ -132,13 +129,11 @@ function showTip(s: HTMLInputElement, formatted: string): void {
   tipFor = s;
   tipVisible = true;
 }
-
 function hideTip(): void {
   sliderTip.style.display = 'none';
   tipVisible = false;
   tipFor = null;
 }
-
 // ── Menú contextual (C4.1): restablecer / escribir valor / copiar-pegar ──
 // MIDI Learn no aplica a sliders web sin capa MIDI (C4.1: "where supported").
 interface SliderActions { applyVal: (v: number) => void; reset: () => void; fmt: Fmt }
@@ -181,16 +176,13 @@ if (!menuEl) {
 }
 const sliderMenu: HTMLElement = menuEl;
 let menuTarget: HTMLInputElement | null = null;
-
 function closeMenu(): void {
   sliderMenu.style.display = 'none';
   menuTarget = null;
 }
-
 function menuView(name: string): HTMLElement | null {
   return sliderMenu.querySelector<HTMLElement>(`[data-view="${name}"]`);
 }
-
 function openMenu(s: HTMLInputElement, x: number, y: number): void {
   menuTarget = s;
   const list = menuView('list');
@@ -204,11 +196,9 @@ function openMenu(s: HTMLInputElement, x: number, y: number): void {
   sliderMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + 'px';
   list?.querySelector<HTMLButtonElement>('button')?.focus();
 }
-
 function parseTypedValue(raw: string): number {
   return parseFloat(raw.trim().replace(',', '.'));
 }
-
 function commitTypedValue(): void {
   const s = menuTarget;
   const actions = s ? sliderActions.get(s) : undefined;
@@ -219,7 +209,6 @@ function commitTypedValue(): void {
   closeMenu();
   s.focus();
 }
-
 // Delegación única (menú singleton): acciones + entrada numérica (C4.1/C4.9).
 // FIX revisión: los tres listeners llevan {signal} (antes sobrevivían al teardown).
 sliderMenu.addEventListener('click', (e) => {
@@ -271,7 +260,6 @@ sliderMenu.addEventListener('click', (e) => {
     })();
   }
 }, { signal });
-
 sliderMenu.addEventListener('keydown', (e) => {
   const ke = e as KeyboardEvent;
   // FIX revisión: guardar el target ANTES de closeMenu() (que lo anula);
@@ -285,7 +273,6 @@ sliderMenu.addEventListener('keydown', (e) => {
 sliderMenu.addEventListener('focusout', (e) => {
   if (!sliderMenu.contains(e.relatedTarget as Node)) closeMenu();
 }, { signal });
-
 // Cierre global: clic fuera, Esc, scroll o resize (menú modal ligero).
 document.addEventListener('pointerdown', (e) => {
   if (sliderMenu.style.display !== 'none' && !sliderMenu.contains(e.target as Node)) closeMenu();
@@ -296,7 +283,6 @@ document.addEventListener('keydown', (e) => {
 }, { signal });
 window.addEventListener('resize', closeMenu, { signal });
 window.addEventListener('scroll', closeMenu, { signal, capture: true });
-
 // Recorte + snap en el dominio NATIVO del input (min/max/step de los atributos).
 function snapRaw(s: HTMLInputElement, raw: number): number {
   const min = parseFloat(s.min);
@@ -312,14 +298,12 @@ function snapRaw(s: HTMLInputElement, raw: number): number {
   }
   return v;
 }
-
 function snapToStep(s: HTMLInputElement, val: number): number {
   // Escala log del EQ (eq-freq-scale): el llamador trae Hz, pero min/max/step
   // son el índice log. Se convierte, se hace snap en índice y se vuelve a Hz.
   if (isEqFreqSlider(s)) return eqIdxToHz(snapRaw(s, eqHzToIdx(val)));
   return snapRaw(s, val);
 }
-
 // FIX P2 — Exportada para que premium-suite (features/pro) bindee la misma
 // gramática C4.1 en sus sliders dinámicos (creados tras el init del módulo).
 // Idempotente vía dataset.grammarBound en el caller + poda de entradas
@@ -343,14 +327,12 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
     if (Number.isFinite(def)) applyVal(def);
   };
   sliderActions.set(s, { applyVal, reset: resetToDefault, fmt });
-
   // C4.1: clic derecho abre el menú contextual del parámetro.
   s.addEventListener('contextmenu', (e) => {
     const ce = e as MouseEvent;
     ce.preventDefault();
     openMenu(s, ce.clientX, ce.clientY);
   }, { signal });
-
   // --pct alimenta el fill del rango en CSS (forms.css); sin setter quedaba al 30% fijo.
   const syncPct = (val: number): void => {
     // Escala log: el fill debe medir el travel en índice log, si no el
@@ -365,7 +347,6 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
       s.style.setProperty('--pct', `${(((val - min) / (max - min)) * 100).toFixed(2)}%`);
     }
   };
-
   s.addEventListener('input', () => {
     syncPct(parseFloat(s.value));
     const formatted = fmt(parseFloat(s.value));
@@ -376,14 +357,12 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
     if (isEqFreqSlider(s)) s.setAttribute('aria-valuetext', formatted);
     if (tipVisible && tipFor === s) sliderTip.textContent = tipText(formatted);
   }, { signal });
-
   // C4.1: ambos caminos de reset, siempre.
   s.addEventListener('dblclick', () => { resetToDefault(); }, { signal });
   s.addEventListener('click', (e) => {
     const ce = e as MouseEvent;
     if (ce.ctrlKey || ce.metaKey) { ce.preventDefault(); resetToDefault(); }
   }, { signal });
-
   // C4.1: rueda = ±paso; Shift+rueda = fino (paso/10).
   s.addEventListener('wheel', (e) => {
     const we = e as WheelEvent;
@@ -402,7 +381,6 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
     if (!Number.isFinite(step) || step <= 0) step = range / 100 || 1;
     applyVal(parseFloat(s.value) + (we.shiftKey ? step / 10 : step) * (we.deltaY < 0 ? 1 : -1));
   }, { signal, passive: false });
-
   // scale="log": las teclas mueven una fracción del travel (1 %, 10 % con
   // Shift o Page) en vez de un paso fijo de Hz. En escala lineal el step
   // nativo ya cumple ese rol; acá el step es 1/1000 del recorrido, que a
@@ -425,7 +403,6 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
       applyVal(eqIdxToHz(eqHzToIdx(parseFloat(s.value)) + share));
     }, { signal });
   }
-
   // C4.1: Shift+arrastre = ajuste fino (10× más lento que el nominal).
   let dragId = -1;
   let dragStartX = 0;
@@ -463,7 +440,6 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
   };
   s.addEventListener('pointerup', endDrag, { signal });
   s.addEventListener('pointercancel', endDrag, { signal });
-
   // C4.1: tooltip con valor+unidad tras ~250 ms de hover.
   let hovered = false;
   s.addEventListener('pointerenter', () => {
@@ -476,7 +452,6 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
     window.clearTimeout(tipTimer);
     if (tipFor === s && dragId === -1) hideTip();
   }, { signal });
-
   // Pintado inicial (comportamiento previo) + title descubrible (R7.12).
   syncPct(parseFloat(s.value));
   const initial = fmt(parseFloat(s.value));
@@ -484,7 +459,6 @@ export function bindSliderGrammar(s: HTMLInputElement, v: HTMLElement | null, fm
   s.title = titleText(initial);
   if (isEqFreqSlider(s)) s.setAttribute('aria-valuetext', initial);
 }
-
 sliders.forEach(([sid, vid, fmt]) => {
   const s = document.getElementById(sid) as HTMLInputElement | null;
   const v = document.getElementById(vid);
@@ -526,9 +500,10 @@ inlineSliders.forEach(([sid, vid, fmt]) => {
 
 // ── Multiband tabs (ARIA tablist + roving tabindex + arrow keys) ──────
 
-const mbTabs = Array.from(document.querySelectorAll<HTMLElement>('.mb-tab'));
+const getMbTabs = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('.mb-tab'));
 
 function selectMbTab(idx: number): void {
+  const mbTabs = getMbTabs();
   const tab = mbTabs[idx];
   if (!tab) return;
   // FIX revisión: validar ANTES de mutar clases; si falta data-band/panel se
@@ -549,38 +524,48 @@ function selectMbTab(idx: number): void {
   panel.classList.add('active');
 }
 
-mbTabs.forEach((tab, idx) => {
-  tab.addEventListener('click', () => selectMbTab(idx), { signal });
-  tab.addEventListener('keydown', (e) => {
-    const ne = e as KeyboardEvent;
-    if (ne.key === 'ArrowRight' || ne.key === 'ArrowDown') {
-      ne.preventDefault();
-      const next = (idx + 1) % mbTabs.length;
-      selectMbTab(next);
-      mbTabs[next]?.focus();
-    } else if (ne.key === 'ArrowLeft' || ne.key === 'ArrowUp') {
-      ne.preventDefault();
-      const prev = (idx - 1 + mbTabs.length) % mbTabs.length;
-      selectMbTab(prev);
-      mbTabs[prev]?.focus();
-    } else if (ne.key === 'Home') {
-      ne.preventDefault();
-      selectMbTab(0);
-      mbTabs[0]?.focus();
-    } else if (ne.key === 'End') {
-      ne.preventDefault();
-      selectMbTab(mbTabs.length - 1);
-      mbTabs[mbTabs.length - 1]?.focus();
-    }
-  }, { signal });
-});
+function initMbTabs(): void {
+  getMbTabs().forEach((tab, idx) => {
+    if (tab.dataset.mbBound === '1') return;
+    tab.dataset.mbBound = '1';
+    tab.addEventListener('click', () => selectMbTab(idx), { signal });
+    tab.addEventListener('keydown', (e) => {
+      const mbTabs = getMbTabs();
+      const ne = e as KeyboardEvent;
+      if (ne.key === 'ArrowRight' || ne.key === 'ArrowDown') {
+        ne.preventDefault();
+        const next = (idx + 1) % mbTabs.length;
+        selectMbTab(next);
+        mbTabs[next]?.focus();
+      } else if (ne.key === 'ArrowLeft' || ne.key === 'ArrowUp') {
+        ne.preventDefault();
+        const prev = (idx - 1 + mbTabs.length) % mbTabs.length;
+        selectMbTab(prev);
+        mbTabs[prev]?.focus();
+      } else if (ne.key === 'Home') {
+        ne.preventDefault();
+        selectMbTab(0);
+        mbTabs[0]?.focus();
+      } else if (ne.key === 'End') {
+        ne.preventDefault();
+        selectMbTab(mbTabs.length - 1);
+        mbTabs[mbTabs.length - 1]?.focus();
+      }
+    }, { signal });
+  });
+}
+initMbTabs();
+window.addEventListener('lgmdm:cadena-injected', initMbTabs, { once: true });
 
 // ── Workflow rail / etapas ─────────────────────────────────────────────
 
-const workflowCards = Array.from(document.querySelectorAll<HTMLDetailsElement>('.process-card-collapsible'));
+function getWorkflowCards(): HTMLDetailsElement[] {
+  return Array.from(document.querySelectorAll<HTMLDetailsElement>('.process-card-collapsible'));
+}
 const workflowChips = Array.from(document.querySelectorAll<HTMLElement>('.workflow-chip'));
 
 function syncWorkflowState(): void {
+  const workflowCards = getWorkflowCards();
   const openIndex = workflowCards.findIndex((card) => card.open);
   const currentIndex = openIndex >= 0 ? openIndex : 0;
   workflowChips.forEach((chip, index) => {
@@ -590,17 +575,26 @@ function syncWorkflowState(): void {
   });
 }
 
-workflowCards.forEach((card, index) => {
-  card.addEventListener('toggle', syncWorkflowState, { signal });
-  card.dataset.stageIndex = String(index);
-});
+function initWorkflowCards(): void {
+  getWorkflowCards().forEach((card, index) => {
+    card.dataset.stageIndex = String(index);
+    if (card.dataset.workflowBound === '1') return;
+    card.dataset.workflowBound = '1';
+    card.addEventListener('toggle', syncWorkflowState, { signal });
+  });
+}
+initWorkflowCards();
+window.addEventListener('lgmdm:cadena-injected', () => {
+  initWorkflowCards();
+  syncWorkflowState();
+}, { once: true });
 
 workflowChips.forEach((chip, index) => {
   chip.setAttribute('role', 'button');
   chip.setAttribute('tabindex', '0');
   chip.setAttribute('aria-label', `Ir al paso ${index + 1}`);
   chip.addEventListener('click', () => {
-    workflowCards.forEach((card, cardIndex) => {
+    getWorkflowCards().forEach((card, cardIndex) => {
       card.open = cardIndex === index;
     });
     syncWorkflowState();

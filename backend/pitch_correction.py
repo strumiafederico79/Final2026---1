@@ -31,7 +31,6 @@ logger = logging.getLogger(__name__)
 # apply_time_varying_pitch_shift para el análisis completo.
 _SEGMENT_TOL_CENTS = 1.0
 
-
 # Pitch classes (C=0 ... B=11)
 SCALES = {
     "C_major":  [0, 2, 4, 5, 7, 9, 11],

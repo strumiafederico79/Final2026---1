@@ -17,6 +17,21 @@ except ImportError:  # pragma: no cover - fallback for direct script execution
 
 _log = logging.getLogger("lgmdm.job_service")
 
+# FIX F3: estados terminales de un job (ya no mutan salvo delete/podado).
+TERMINAL_JOB_STATUSES = frozenset({"done", "failed", "error", "canceled", "archived"})
+# FIX F3: tope de entries por `logs` de cada job — append_log sin tope
+# crecía el jobs.json sin bound (1,4 MB y subiendo).
+_LOGS_CAP = 500
+# FIX F3: parámetros del podado de jobs.json (conservar últimos N jobs en
+# total + TTL sobre terminales). Configurables por env.
+try:
+    _JOBS_KEEP_MAX = int(os.getenv("JOBS_KEEP_MAX", "200"))
+except ValueError:
+    _JOBS_KEEP_MAX = 200
+try:
+    _JOBS_TERMINAL_TTL_SEC = float(os.getenv("JOBS_TERMINAL_TTL_DAYS", "7")) * 86400
+except ValueError:
+    _JOBS_TERMINAL_TTL_SEC = 7 * 86400
 
 def _locked(fn):
     """FIX M4: serializa métodos públicos con el RLock propio del servicio.
@@ -46,6 +61,10 @@ class JobService:
         "archived",
         "canceled",
     }
+
+    # FIX F2/F3: estados terminales (mismos que el constante de módulo;
+    # se expone también como class attr para acceso por instancia).
+    TERMINAL_JOB_STATUSES = TERMINAL_JOB_STATUSES
 
     def __init__(self, storage_dir: Optional[str] = None):
         self._lock = threading.RLock()
@@ -176,6 +195,23 @@ class JobService:
     @_locked
     def get_all(self) -> dict:
         return copy.deepcopy({job_id: dict(job) for job_id, job in self._store.items()})
+    # PERF (auditoría real-time 2026-12, hallazgo 8): get_all() deepcopy-eara
+    # TODOS los jobs (con result completo: análisis + chain_meters con curvas
+    # GR) solo para que get_system_stats contara status y leyera started_at/
+    # filename/params._input_duration_sec. Esta proyección ligera da justo lo
+    # que esa función consume — sin las cargas — para el tick del
+    # /ws/dashboard (1 s) y el GET /dashboard. Los endpoints que necesitan el
+    # job completo (/jobs) siguen usando get_all().
+    _LITE_JOB_KEYS = ("status", "stage", "progress", "filename", "started_at", "_avg_proc_ratio")
+    @_locked
+    def get_all_lite(self) -> dict:
+        return {
+            job_id: {
+                **{k: job.get(k) for k in self._LITE_JOB_KEYS},
+                "params": {"_input_duration_sec": (job.get("params") or {}).get("_input_duration_sec")},
+            }
+            for job_id, job in self._store.items()
+        }
 
     @_locked
     def update_job(self, job_id: str, **updates: Any) -> dict:
@@ -216,6 +252,9 @@ class JobService:
         entry.update(extra)
         job["logs"].append(entry)
         job["last_log"] = entry
+        # FIX F3: tope de entries por job (conservamos las más recientes).
+        if len(job["logs"]) > _LOGS_CAP:
+            del job["logs"][: len(job["logs"]) - _LOGS_CAP]
         return self.get_job(job_id)
 
     @_locked
@@ -261,6 +300,71 @@ class JobService:
             job["archive_reason"] = reason
         return self.get_job(job_id)
 
+    @_locked
+    def cancel_job(self, job_id: str) -> dict:
+        """FIX F2: cancelación idempotente (no-op si el job ya está en
+        estado terminal).
+        Semántica: marca el job `canceled` YA (el FE deja de pollear
+        "processing") y lo saca de la cola. NO detiene un thread DSP ya en
+        curso — el motor no tiene cancelación cooperativa — pero los
+        runners (job_runners.py) descartan el resultado de un job
+        cancelado en vez de re-marcarlo `done`."""
+        job = self._store.get(job_id)
+        if not isinstance(job, dict):
+            raise KeyError(f"Job no encontrado: {job_id}")
+        if job.get("status") in self.TERMINAL_JOB_STATUSES:
+            return self.get_job(job_id)  # idempotente
+        job["status"] = "canceled"
+        job["stage"] = "canceled"
+        job["progress"] = 0
+        job["canceled_at"] = time.time()
+        self._queue = [jid for jid in self._queue if jid != job_id]
+        self.append_log(job_id, "Job cancelado por el usuario.", stage="canceled", level="warning")
+        return self.get_job(job_id)
+    @_locked
+    def is_canceled(self, job_id: str) -> bool:
+        job = self._store.get(job_id)
+        return bool(isinstance(job, dict) and job.get("status") == "canceled")
+    @_locked
+    def prune_jobs(self, *, max_total: Optional[int] = None, terminal_ttl_sec: Optional[float] = None) -> int:
+        """FIX F3: podado de jobs.json (rompe el crecimiento sin bound).
+        1) Borra jobs en estado terminal más viejos que `terminal_ttl_sec`
+           (default 7 días, JOBS_TERMINAL_TTL_DAYS).
+        2) Si el total sigue superando `max_total` (default 200,
+           JOBS_KEEP_MAX), borra los terminales más viejos por created_at
+           hasta llegar al tope (los no-terminales NUNCA se borran).
+        Devuelve la cantidad de jobs borrados. Idempotente."""
+        max_total = max_total if max_total is not None else _JOBS_KEEP_MAX
+        ttl = terminal_ttl_sec if terminal_ttl_sec is not None else _JOBS_TERMINAL_TTL_SEC
+        now = time.time()
+        to_remove: set = set()
+        for job_id, job in self._store.items():
+            if not isinstance(job, dict) or job.get("status") not in self.TERMINAL_JOB_STATUSES:
+                continue
+            finished = (
+                job.get("finished_at") or job.get("failed_at")
+                or job.get("archived_at") or job.get("created_at") or 0
+            )
+            try:
+                age = now - float(finished)
+            except (TypeError, ValueError):
+                age = 0.0
+            if age > float(ttl):
+                to_remove.add(job_id)
+        remaining = [jid for jid in list(self._store.keys()) if jid not in to_remove]
+        overflow = len(remaining) - int(max_total)
+        if overflow > 0:
+            terminal_remaining = [
+                jid for jid in remaining
+                if isinstance(self._store.get(jid), dict)
+                and self._store[jid].get("status") in self.TERMINAL_JOB_STATUSES
+            ]
+            terminal_remaining.sort(key=lambda jid: float(self._store[jid].get("created_at") or 0))
+            to_remove.update(terminal_remaining[:overflow])
+        if to_remove:
+            self._queue = [jid for jid in self._queue if jid not in to_remove]
+            self._store.pop_many(list(to_remove))
+        return len(to_remove)
     @_locked
     def add_version(self, entity_id: str, version_name: str, *, export_path: Optional[str] = None, format: Optional[str] = None, **extra: Any) -> dict:
         if entity_id in self._projects:

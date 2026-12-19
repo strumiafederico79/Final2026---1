@@ -27,9 +27,6 @@ interface ThemeColors {
   muted?: string;
   bg?: string;
 }
-
-
-
 function readThemeColors(): ThemeColors | null {
   const tc = lgmdm().themeColors?.();  if (tc) return tc;
   if (typeof document === 'undefined') return null;
@@ -44,7 +41,6 @@ function readThemeColors(): ThemeColors | null {
     bg: s.getPropertyValue('--ui-surface').trim() || '#0d1220',
   };
 }
-
 const PALETTE = readThemeColors();
 
 const COLOR_BG = (PALETTE && PALETTE.bg) || '#0d1020';
@@ -174,14 +170,12 @@ export class MsImagerWidget {
     // infinito a 60fps era el único camino fuera de reduced-motion).
     this._render();
   }
-
   // ── Width slider interactivo (FIX P4) ─────────────────────────
   // Geometría ÚNICA compartida por draw e hit-test (zona ±12px ≥ 24px, L2.1).
   private _widthSliderGeom(): { x: number; y: number; w: number } {
     const sz = this.cssSize;
     return { x: 20, y: sz - 18, w: sz - 40 };
   }
-
   private _bindWidth(canvas: HTMLCanvasElement): void {
     const signal = this._abort?.signal;
     if (!signal) return;
@@ -192,12 +186,10 @@ export class MsImagerWidget {
     canvas.addEventListener('wheel', (e) => this._onWidthWheel(e), { passive: false, signal });
     canvas.addEventListener('keydown', (e) => this._onWidthKey(e), { signal });
   }
-
   private _widthFromX(x: number): number {
     const g = this._widthSliderGeom();
     return Math.max(0, Math.min(2, ((x - g.x) / g.w) * 2));
   }
-
   private _setWidth(w: number): void {
     if (this._destroyed) return;
     this.data.width = Math.max(0, Math.min(2, w));
@@ -206,7 +198,6 @@ export class MsImagerWidget {
     this._updateWidthAria();
     this._render();
   }
-
   private _updateWidthAria(): void {
     if (!this.canvas) return;
     this.canvas.setAttribute('aria-valuemin', '0');
@@ -214,7 +205,6 @@ export class MsImagerWidget {
     this.canvas.setAttribute('aria-valuenow', this.data.width.toFixed(2));
     this.canvas.setAttribute('aria-valuetext', `${Math.round(this.data.width * 100)}%`);
   }
-
   private _onWidthDown(e: MouseEvent): void {
     if (!this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -233,7 +223,6 @@ export class MsImagerWidget {
       if (!e.shiftKey) this._setWidth(this._widthFromX(x));
     }
   }
-
   private _onWidthMove(e: MouseEvent): void {
     if (!this._draggingWidth || !this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -246,7 +235,6 @@ export class MsImagerWidget {
       this._setWidth(this._widthFromX(x));
     }
   }
-
   private _onWidthReset(e: MouseEvent): void {
     if (!this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -254,7 +242,6 @@ export class MsImagerWidget {
     const g = this._widthSliderGeom();
     if (Math.abs(y - g.y) <= 12) this._setWidth(1);
   }
-
   private _onWidthWheel(e: WheelEvent): void {
     if (!this.canvas) return;
     const rect = this.canvas.getBoundingClientRect();
@@ -265,7 +252,6 @@ export class MsImagerWidget {
     const step = (e.shiftKey ? 0.005 : 0.05) * (e.deltaY < 0 ? 1 : -1);
     this._setWidth(this.data.width + step);
   }
-
   private _onWidthKey(e: KeyboardEvent): void {
     let delta = 0;
     if (e.key === 'ArrowRight' || e.key === 'ArrowUp') delta = e.shiftKey ? 0.005 : 0.05;

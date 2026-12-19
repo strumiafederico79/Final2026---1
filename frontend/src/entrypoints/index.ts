@@ -51,9 +51,11 @@ import '../features/workspace/file-handling'; // fileInput → state.selectedFil
 import '../features/workspace/sliders-ui'; // slider live-update + multiband tabs + workflow rail (before mastering-actions)
 import '../features/canvas/eq-waveform'; // EQ curve canvas (HP/LP/6 bands/shelves) + waveform + loudness meter
 import '../features/workspace/mastering-actions'; // btnAnalyze/btnMaster*/btnPitch handlers (after sliders-ui + eq-waveform)
-import '../features/audio/preview-controller'; // server preview (POST /preview/source, /preview, /preview/meters polling)
+import '../features/audio/preview-controller';
+import '../features/audio/midi-transport'; // server preview (POST /preview/source, /preview, /preview/meters polling)
 import '../features/workspace/meters-dashboard'; // dashboard polling + meters subscribe (lives in timeline-meters)
 import '../features/audio/timeline-meters'; // real-time meters via server-side timeline pre-computed (RAF)
+import '../features/audio/gr-curve-tooltip'; // curva GR del preview + tooltip "por que suena asi" (chain_meters)
 import '../features/workspace/lufs-normalize'; // btnNormalizeLufs → /master/normalize/sync (download)
 import '../features/workspace/pitch-correction'; // btnPitchCorrection modal → /pitch-correct
 import '../features/ai/assistant'; // AI panel: /ai/status, /ai/chat, /analysis request
@@ -66,6 +68,7 @@ import '../features/theme/switcher';
 import '../features/ui/toast';
 import { initFocusDim } from '../features/ui/focus-dim';
 import '../features/presets/save'; // exposes window.saveCurrentPreset
+import '../features/presets/voice-mode'; // modo voz hablada: precarga perfil podcast en los controles (usa applyPresetToUI de params-builder)
 
 // Workspace navigation + layout.
 import '../features/workspace/tabs-handler'; // sidebar tab navigation (Ctrl+arrows)
@@ -158,8 +161,8 @@ if (premiumBtn) {
 import '../core/keyboard-shortcuts';
 
 // WT1: ?mockauth=1 short-circuits auth for frontend-only smoke testing
-// (no backend). Injects a fake session into sessionStorage before boot() so
-// getSession() returns a mock user and validateSession() is skipped.
+// (no backend). Inyecta un perfil falso en sessionStorage antes de boot()
+// para que la sesión cacheada exista; boot() salta la validación vía _mockAuth.
 // Uso: abrí la consola con `index.html?mockauth=1` cuando el backend no está.
 //
 // CRIT-X1 (audit): this IIFE must NEVER ship to production. Vite replaces

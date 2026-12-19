@@ -79,6 +79,9 @@
    ═══════════════════════════════════════════════════════════ */
       .sidebar-tabs {
         display: flex;
+        gap: 2px;
+        padding: var(--space-1);
+        background: var(--ui-surface-2);
         border-radius: var(--radius);
         flex-shrink: 0;
         margin-bottom: var(--space-2);
@@ -126,6 +129,6 @@
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
-        padding: 4px;
+        padding: var(--space-1);
         flex: 1 1 auto;
       }

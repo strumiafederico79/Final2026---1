@@ -270,7 +270,7 @@
       .ref-match-step b {
         color: var(--ui-text);
       }
-      
+      /* audit 2026-12: .ref-match-curve-wrap eliminado (clase inexistente) */
       /* ── Barras de comparación visual (match mastering) ── */
       .match-stage-cols {
         display: flex;
@@ -430,7 +430,6 @@
         background: color-mix(in srgb, var(--ui-warm-soft) 8%, transparent);
       }
       /* ── Studio hero (sidebar) ── */
-                        
 /* ── Tanda B (UI del reporte de matching por referencia) ──────────────────
    .ref-quality-warn: banner del gate de calidad de la referencia (clipeada/
    hot) — señal de advertencia honesta antes del score.

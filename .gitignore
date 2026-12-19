@@ -224,14 +224,11 @@ __marimo__/
 
 # Dependencias JS (no versionar)
 node_modules/
-
 # DB local de usuarios (contiene password_hash; no versionar)
 backend/users_db.json
-
 # Artefactos de audio de runtime (uploads de entrada y renders procesados)
 backend/uploads/
 backend/processed/
-
 # ── Datos de runtime del servidor (jamás al repo) ───────────────────────────
 # Reglas de push del proyecto: uploads/librerías de usuarios y la DB de
 # cuentas viven en el servidor, no en git. Las rutas del backend son

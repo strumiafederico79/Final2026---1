@@ -361,6 +361,16 @@ function _buildModal(): void {
 function _openModal(): void {
   _buildModal();
   if (!_modal) return;
+  // La biblioteca se carga al abrir (antes: fetch al boot para un modal).
+  try {
+    if (hasSessionUser()) {
+      void loadReferenceLibrary({ retryOnAuth: true }).catch((e) => {
+        console.error('[reference-picker] _openModal load', e);
+      });
+    }
+  } catch (e) {
+    console.error('[reference-picker] _openModal load (sync)', e);
+  }
   _modal.style.display = 'flex';
   if (!_modal.hasAttribute('role')) _modal.setAttribute('role', 'dialog');
   if (!_modal.hasAttribute('aria-modal')) _modal.setAttribute('aria-modal', 'true');
@@ -481,7 +491,7 @@ export function initReferencePicker(): void {
       console.error('[reference-picker] maybeLoad (sync)', e);
     }
   };
-  maybeLoad();
+  // Sin fetch al boot: la biblioteca carga al abrir el modal (_openModal).
   // Recarga diferida cuando el login ocurre después del init.
   window.addEventListener('lgmdm:authenticated', maybeLoad, {
     signal: ensureAbort().signal,

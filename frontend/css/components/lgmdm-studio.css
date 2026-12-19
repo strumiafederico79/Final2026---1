@@ -16,7 +16,7 @@
 .lg-content {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
 }
 .lg-content-shell {
@@ -53,12 +53,17 @@
 .lg-console {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
 }
 .lg-console-topbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 }
 .lg-console-title { display: flex; flex-direction: column; gap: 2px; }
 .lg-kicker { line-height: 1;
@@ -67,7 +72,7 @@
 .lg-console-actions { display: flex; gap: var(--space-1); }
 .lg-workspace-preset-badge {
   display: inline-block;
-  padding: 3px 8px;
+  padding: 3px var(--space-2);
   border-radius: var(--radius-pill);
   background: linear-gradient(135deg, var(--ui-accent2-ghost), var(--ui-accent-ghost));
   border: 1px solid var(--ui-border-strong);
@@ -86,7 +91,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .lg-panel-kicker {
   font-family: var(--ui-font-label, sans-serif); font-weight: 700; font-size: var(--text-2xs); line-height: 1;
@@ -100,6 +105,11 @@
 }
 .lg-wave-stage {
   width: 100%;
+  height: var(--canvas-md);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 .lg-wave-grid {
   position: absolute; inset: 0;
@@ -133,7 +143,7 @@
 .lg-meter-head { line-height: normal;
   color: var(--ui-accent);
   text-transform: uppercase;
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 .lg-tall-meter span { line-height: normal; }
 .lg-meter-fill {
@@ -150,6 +160,11 @@
 
 /* ── Transport group ── */
 .lg-transport-group {
+  display: flex;
+  gap: var(--space-2);
+  padding: 0;
+  background: var(--ui-panel-strong);
+  border: 1px solid var(--ui-border);
   border-radius: var(--radius);
 }
 .lg-transport-hint { font-weight: 600; line-height: normal;
@@ -235,12 +250,11 @@
 }
 
 /* ── Workspace workspace (legacy alias) ── */
-.lg-workspace-workspace { display: flex; flex-direction: column; gap: 12px; }
+.lg-workspace-workspace { display: flex; flex-direction: column; gap: var(--space-3); }
 .lg-workspace-workspace.active { display: flex; }
 .lg-workspace-workspace:not(.active) { display: none; }
 
 /* ── Workspace context (header de Master Bus — oculto por redundancia con topbar) ── */
-
 /* FIX revisión: bloque .lg-chain/.lg-chain-panel/.lg-chain-arrow eliminado
    (0 elementos en index.html ni creación dinámica en src). */
 
@@ -251,7 +265,6 @@
   gap: var(--space-2);
   padding: 12px;
 }
-
 /* ── AB cluster (within lg-console-controlbar) ── */
 
 /* ── EQ bands container ── */
@@ -268,7 +281,6 @@
 /* ── Compact utility ── */
 .compact { font-size: var(--text-md); }
 .brand-copy { line-height: 1.2; }
-
 /* ── Header button variants ── */
 .header-btn--wide { padding: 8px var(--space-3); }
 
@@ -276,7 +288,7 @@
 .mxr-channel {
   display: grid;
   grid-template-columns: minmax(120px, 1fr) 80px 80px 60px;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   padding: var(--space-2);
 }
@@ -293,7 +305,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .mxr-fader-val { line-height: normal;
 }
@@ -309,7 +321,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .mxr-pan-label {
   font-family: var(--ui-font-label, sans-serif); font-weight: 700; font-size: var(--text-2xs); line-height: normal;
@@ -329,7 +341,7 @@
 .mxr-vu-wrap {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .mxr-vu-bar {
   position: relative;
@@ -415,7 +427,7 @@
 }
 .mxr-ms-row {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .mxr-btn-ms {
   flex: 1;
@@ -454,7 +466,6 @@
 .system-dot {
   width: 6px; height: 6px;
 }
-
 /* ── Logo mark (LG inline en header) ── */
 .logo-mark {
   background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-2));
@@ -463,7 +474,6 @@
   border-radius: var(--radius-md);
   box-shadow: 0 4px 12px var(--ui-accent-ghost);
 }
-
 /* FIX revisión MEDIO-6: el bloque .toast-container completo era muerto —
    toast.css (importado después) define las mismas 8 props con equivalentes
    exactos (16px=1rem, 8px=0.5rem) y gana por orden. */
@@ -492,7 +502,7 @@
 .ms-control-label--spaced { letter-spacing: 0.12em; }
 
 /* ── margin utility extras ── */
-.mt-xxs { margin-top: 4px; }
+.mt-xxs { margin-top: var(--space-1); }
 
 /* ── Stems channel upload status ── */
 .mxr-ch-uploading {
@@ -503,7 +513,6 @@
   padding: 4px;
   font-family: var(--label);
 }
-
 /* ═══════════════════════════════════════════════════════════════════════════
    Mixer de stems — estilos que faltaban para el markup generado por
    mixer-ui.ts (BUGFIX: .mxr-fader-* se generaba SIN ninguna regla CSS y el
@@ -562,7 +571,6 @@
   outline: 2px solid var(--ui-warm);
   outline-offset: 2px;
 }
-
 /* Layout mínimo del markup generado por mixer-ui (antes: sin estilo). */
 .mxr-toolbar, .mxr-transport {
   display: flex;
@@ -610,4 +618,16 @@
   color: var(--ui-muted);
   font-family: var(--mono);
   font-size: var(--text-2xs);
+}
+
+/* Shrink responsive de stages (cosechado del skin 2026-12-12: sin esto el
+   !important del skin fijaba 160/200px en todos los anchos). */
+@media (max-width: 959px) {
+  .lg-wave-stage { height: var(--canvas-sm); }
+  .lg-spectrum-stage { height: var(--canvas-md); }
+}
+
+@media (max-width: 599px) {
+  .lg-wave-stage { height: var(--canvas-xs); }
+  .lg-spectrum-stage { height: var(--canvas-sm); }
 }

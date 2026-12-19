@@ -3,6 +3,7 @@ import { lgmdm } from '../../core/lgmdm';
 
 import { storage } from '../../core/storage';
 import { prefersReducedMotion } from '../../core/utils';
+import { ensureCadenaFragment } from '../workspace/cadena-fragment';
 
 // ── Types ─────────────────────────────────────────────────────
 
@@ -10,7 +11,7 @@ import { prefersReducedMotion } from '../../core/utils';
 export type ChainFamily = 'input' | 'eq' | 'dynamics' | 'stereo' | 'output';
 
 /** Public surface exposed on `window.LGMDM.chainFamilyTabs`. */
-export interface ChainFamilyTabs {
+export type ChainFamilyTabs = {
   /** Build the tab strip and R2 toggle. Idempotent. */
   build: () => void;
   /** Remove everything `build` created and abort all listeners. */
@@ -23,7 +24,7 @@ export interface ChainFamilyTabs {
   setR2: (active: boolean) => void;
   /** Whether R2 (2-column view) is currently active. */
   isR2Active: () => boolean;
-}
+};
 
 // ── Config ────────────────────────────────────────────────────
 
@@ -425,18 +426,32 @@ export function isChainR2Active(): boolean {
 }
 
 // ── Auto-init (mirrors the aporte's DOMContentLoaded behaviour) ──
+// Diferido a idle: el escaneo/agrupado de .process-card-body no bloquea el
+// primer paint (el paneo Cadena no es el default visible al boot).
+const scheduleChainFamilyInit = (): void => {
+  const initOnce = (): void => {
+    void ensureCadenaFragment()
+      .then(() => buildChainFamilyTabs())
+      .catch(() => buildChainFamilyTabs());
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(initOnce, { timeout: 1000 });
+  } else {
+    setTimeout(initOnce, 0);
+  }
+};
 
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') {
     document.addEventListener(
       'DOMContentLoaded',
       () => {
-        buildChainFamilyTabs();
+        scheduleChainFamilyInit();
       },
       { once: true, signal: ensureController().signal },
     );
   } else {
-    buildChainFamilyTabs();
+    scheduleChainFamilyInit();
   }
 }
 

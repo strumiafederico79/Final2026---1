@@ -3,6 +3,10 @@
    Dock bottom o floating window con drag-to-reorder de inserts
    ════════════════════════════════════════════════════════════════ */
 
+/* audit 2026-12 (DEFER, decisión de diseño pendiente): los tokens --pir-* NO están
+   mapeados a --ui-* a propósito. El tema default (neon-tokyo) tiene acento magenta,
+   no cyan, y ~15 rgba(125,232,255,…) duros harían un mapeo parcial/inconsistente.
+   Si se mapea, hacerlo completo (tokens + hex) como cambio de diseño. Ver CLAUDE.md. */
 .pro-insert-rack {
   --pir-bg:        color-mix(in srgb, var(--ui-surface) 92%, transparent);
   --pir-bg-glass:  var(--ui-surface);
@@ -64,8 +68,17 @@
 .pir-titlebar-right { display: flex; align-items: center; gap: var(--space-2); }
 .pir-drag { cursor: grab; color: var(--pir-muted); padding: 0 var(--space-1); }
 .pir-drag:active { cursor: grabbing; }
+.pir-title { font-size: var(--text-lg); letter-spacing: 0.03em; font-weight: 700; }
+.pir-count {
+  font-size: var(--text-sm);
+  color: var(--pir-muted);
+  background: rgba(255, 255, 255, 0.05);
+  padding: 0.15rem var(--space-2);
+  border-radius: var(--radius-pill);
+}
 .pir-btn {
   padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 .pir-btn:hover { background: rgba(125, 232, 255, 0.15); }
@@ -88,7 +101,9 @@
 .pir-grid {
   flex: 1;
   overflow-y: auto;
-  overflow-x: hidden;
+  /* audit fix: auto (no hidden) — si una grilla fija (minmax(170px,…))
+     excede el dock, se scrollea en vez de recortar cards inalcanzables */
+  overflow-x: auto;
   padding: var(--space-2) var(--space-3);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -137,6 +152,7 @@
   font-size: var(--text-xs);
   margin-bottom: var(--space-1);
 }
+.pir-card-title { font-size: var(--text-sm); letter-spacing: 0.02em; }
 
 .pir-led {
   display: inline-block;
@@ -210,7 +226,7 @@
   width: min(680px, calc(100vw - 32px));
   height: auto;
   min-height: 200px;
-  max-height: min(560px, calc(100vh - 48px));
+  max-height: min(560px, calc(100dvh - 48px));
   background: var(--pir-bg);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);

@@ -121,7 +121,6 @@ export class MultibandTransientWidget {
 
     const controls = document.createElement('div');
     controls.className = 'pro-meter-card pro-multiband-transient-controls';
-    controls.style.cssText = 'display:flex;flex-direction:column;gap:.9rem;';
     controls.innerHTML = this.getControls();
     this.controlsEl = controls;
 

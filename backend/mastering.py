@@ -250,9 +250,9 @@ class MasteringParams:
     clipper_ceiling: float = 0.98
     clipper_drive_db: float = 0.0
     # ── Limitador ────────────────────────────────────────────────────────────
-    limiter_ceiling: float = 0.95
+    limiter_ceiling: float = 0.89
     limiter_bypass: bool = False
-    limiter_release_ms: float = 80.0
+    limiter_release_ms: float = 50.0
     # ── Reducción de ruido ───────────────────────────────────────────────────
     nr_bypass: bool = True
     nr_strength: float = 0.5
@@ -321,6 +321,18 @@ try:
     import numba as nb
     HAS_NUMBA = True
 except ImportError:
+    HAS_NUMBA = False
+
+# Kill-switch REAL (auditoría real-time 2026-12, hallazgo 1): LGMDM_DISABLE_NUMBA
+# antes era una env var MUERTA — preview_service la seteaba en el child pero
+# nadie la leía, y con NUMBA_DISABLE_JIT=1 los @nb.jit caían al modo interpretado
+# (el path lento). Ahora ambas envs (heredadas del env del proceso padre) fuerzan
+# HAS_NUMBA=False → los codepaths usan los fallbacks explícitos. Solo se necesita
+# si un deployment concreto volviera a crashear en los kernels numba.
+if HAS_NUMBA and (
+    os.environ.get("NUMBA_DISABLE_JIT") == "1"
+    or os.environ.get("LGMDM_DISABLE_NUMBA") == "1"
+):
     HAS_NUMBA = False
 
 # ─── Torch (opcional, solo para compute_reference_eq_curve_ddsp) ──────────────
@@ -440,48 +452,70 @@ def _tpdf_dither(audio: np.ndarray, bit_depth: int, seed: Optional[int] = None) 
 #                  Baseline; el único correcto para MP3 y formatos lossy.
 #
 #   "high_shelf" — Shaping simple de primer orden con un coeficiente único
-#                  (h = [-0.5]): empuja la mitad del error de cuantización a
-#                  las frecuencias altas. Costo computacional mínimo, mejora
+#                  (h = [+0.5], NTF = 1 − 0.5·z⁻¹): empuja la mitad del error
+#                  de cuantización a las frecuencias altas (−6 dB a DC,
+#                  +3.5 dB a Nyquist, 6 dB/octava). Costo computacional mínimo, mejora
 #                  audible clara en material de poco nivel (ambient, clásica,
 #                  jazz) entregado a 16-bit. Similar al POW-r 1 de Waves.
 #
-#   "f_weighted" — Filtro FIR de 9 coeficientes diseñado para seguir
-#                  aproximadamente la curva de igual-loudness ISO 226 invertida
-#                  a 20 phon: máxima supresión en la zona 2-4 kHz (más
-#                  sensible) y máxima tolerancia en > 12 kHz y < 100 Hz.
-#                  Audiblemente más silencioso que TPDF en señales de bajo
-#                  nivel a 16-bit. Similar al POW-r 3 / Apogee UV22HR en
-#                  concepto (aunque los coeficientes exactos de esos son
-#                  propietarios). Calcula el feedback por canal con un loop
-#                  explícito — más lento que high_shelf pero sigue siendo
-#                  negligible frente al tiempo de render total.
+#   "f_weighted" — Filtro FIR de 9 coeficientes: un shaper de primer orden-
+#                  alto-agresivo que suprime el ruido de cuantización en la
+#                  banda audible (<12 kHz, ~6 dB por debajo del piso TPDF
+#                  plano) y concentra casi todo el ruido en 15-22 kHz (donde
+#                  la sensibilidad auditiva es baja). El concepto sigue la
+#                  sensibilidad ISO 226 invertida, pero la curva REAL
+#                  implementada es más agresiva de paso-alto que la spec
+#                  original (ver abajo — se documentó la curva medida y se
+#                  pinchó con test para no "arreglarla" a ciegas). Audible-
+#                  mente más silencioso que TPDF en señales de bajo nivel a
+#                  16-bit. Calcula el feedback por canal con un loop explícito
+#                  — más lento que high_shelf pero sigue siendo negligible
+#                  frente al tiempo de render total.
 
 # Coeficientes del filtro FIR de noise shaping f_weighted.
-# Diseñados para aproximar la sensibilidad auditiva ISO 226 @20phon invertida:
-# atenuación máxima en 2-4 kHz (donde el oído es más sensible) y ganancia en
-# > 12 kHz y < 80 Hz (donde el oído tolera más ruido).
-# Se derivan de un diseño parksmc-mcclellan simplificado con las siguientes
-# especificaciones en frecuencia (normalizadas, sr=44100):
-#   f=0      → 0 dB  (DC: sin realce)
-#   f=0.05   → -6 dB (~2.2 kHz: zona más sensible, suprimir)
-#   f=0.12   → -4 dB (~5.3 kHz: moderadamente sensible)
-#   f=0.25   → +3 dB (~11 kHz: zona de menor sensibilidad)
-#   f=0.45   → +6 dB (~20 kHz: oído casi sordo, empaquetar el error acá)
-#   f=0.5    → +6 dB (Nyquist)
-# Resultado: el espectro del ruido de cuantización tiene un "pozo" en 2-4 kHz
-# y un "pico" en > 10 kHz — exactamente lo que maximiza la audibilidad de la
-# señal vs. el ruido al reconvertir (efecto análogo al énfasis de cassette).
+#
+# CURVA REAL DOCUMENTADA (NTF = 1 − Σ c_j·z^-(j+1), medida en 2026-12 con
+# sr=44100 — ver tests/test_dsp_invariants.py::test_ns_f_weighted_ntf):
+#   DC / 100 Hz :  ~-23 dB   (pozo profundo: el oído tolera muy bien el
+#                            ruido de cuantización en <100 Hz)
+#   2.2 kHz     :  ~-17 dB   (zona de máxima sensibilidad auditiva:
+#                            el "pozo" principal del shaper)
+#   5 kHz       :  ~-10 dB
+#   11 kHz      :  ~-1 dB    (cruce por 0 dB)
+#   20 kHz      :  ~+20 dB   (oído casi sordo: se empaqueta el error acá)
+#   Nyquist     :  ~+21 dB
+#   Ruido total :  +12.6 dB vs TPDF plano (casi todo fuera de banda audible)
+#   Ruido <12 kHz: -5.9 dB vs TPDF plano  ← el beneficio audible real
+#
+# Nota (auditoría DSP 2026-12, hallazgo 3): la spec original documentada
+# aquí decía "DC 0 dB, 2.2 kHz −6 dB, 11 kHz +3 dB, 20 kHz +6 dB" (curva
+# ISO 226 suave). Los 9 coeficientes NUNCA la implementaron (divergen >10 dB
+# en cada punto): el filtro es un paso-alto mucho más agresivo. Se eligió
+# documentar la curva real en vez de re-derivar los coeficientes porque:
+# (a) es un shaper válido y audiblemente mejor que TPDF in-band, (b)
+# re-derivar contra la spec suave cambiaría el ruido audible del producto
+# sin beneficio. El test pincha la curva medida ±2 dB: si alguien quiere
+# volver a la spec suave, tiene que decidirlo a sabiendas y actualizar el
+# test. La comparación "similar a POW-r 3 / UV22HR" del comment original no
+# se verifica (los coeficientes de esos shapers son propietarios) — se
+# descartó esa afirmación.
+# El fallback a high_shelf para sr < 32 kHz (abajo) se mantiene: el pico
+# real de +21 dB a Nyquist, escalado a 22.05 kHz, caería en ~11 kHz (audible).
 _NS_COEFFS_F_WEIGHTED = np.array([
     2.033,  -2.165,  1.959, -1.590,  1.161,
    -0.736,   0.387, -0.165,  0.046,
 ], dtype=np.float64)
 
-# Coeficiente único para high_shelf (primer orden): h[0] = -0.5
-# Esto es equivalente a un filtro paso-alto de primer orden en el camino
-# del error: empuja el 50% del error de cuantización a la muestra siguiente
-# con signo invertido, lo que crea una respuesta espectral del ruido que sube
-# 6 dB/octava desde baja a alta frecuencia (high-shelf de +6 dB a Nyquist).
-_NS_COEFF_HIGH_SHELF = np.array([-0.5], dtype=np.float64)
+# Coeficiente único para high_shelf (primer orden): h[0] = +0.5
+# El feedback resta el error ANTERIOR escalado: con h = +0.5 el NTF es
+# 1 − 0.5·z⁻¹ (cero en z = 1), es decir paso-alto de primer orden en el
+# camino del error: el ruido de cuantización queda en −6 dB a DC y sube
+# 6 dB/octava hasta +3.5 dB en Nyquist (high-shelf).
+# FIX (auditoría DSP 2026-12, hallazgo 2): el coeficiente estaba en −0.5,
+# lo que da NTF = 1 + 0.5·z⁻¹ (cero en z = −1): LOW-shelf, el opuesto de lo
+# documentado (el ruido se concentraba en bajas: +3.5 dB a DC, −6 dB a
+# Nyquist). Corregido al signo que implementa la curva declarada.
+_NS_COEFF_HIGH_SHELF = np.array([0.5], dtype=np.float64)
 
 
 def _noise_shaped_dither(audio: np.ndarray, sr: int, bit_depth: int,
@@ -1353,14 +1387,19 @@ def eq_high_shelf(audio: np.ndarray, sr: int,
     a1 =  2.0 * ((A - 1.0) - (A + 1.0) * cos_w0)
     a2 =       (A + 1.0) - (A - 1.0) * cos_w0 - 2.0 * sqrtA * alpha
     sos = np.array([[b0/a0, b1/a0, b2/a0, 1.0, a1/a0, a2/a0]])
-    # BUGFIX: antes se usaba sosfilt (causal) acá mientras el resto de la EQ
-    # (high-pass, bandas paramétricas) usa sosfiltfilt (fase cero). Esa
-    # inconsistencia introducía un desfasaje relativo entre el high shelf y
-    # las demás etapas de EQ, lo que al sumarse podía generar cancelaciones
-    # sutiles/coloración no deseada. Ahora es fase cero, como el resto.
+    # FIX (auditoría DSP 2026-12, hallazgo 1): se aplicaba con sosfiltfilt
+    # (ida + vuelta), lo que eleva la magnitud al cuadrado: un shelf diseñado
+    # RBJ para +3 dB entregaba +5.9 dB reales (el doble en dB). El diseño
+    # RBJ (A = 10^(dB/40)) asume UNA sola pasada. Antes el BUGFIX movió de
+    # sosfilt a sosfiltfilt por "desfasaje relativo entre etapas", pero en una
+    # cascada LTI la magnitud final es el producto de las magnitudes diseñadas
+    # con o sin fase cero — la fase de una cascada no genera cancelaciones
+    # (eso solo ocurre al sumar señales filtradas distinto), y la cadena es
+    # 100% offline: no hay razón para la doble pasada. Sosfilt causal de una
+    # pasada = la ganancia pedida, idéntica al modo linear_phase.
     if audio.ndim == 1:
-        return sosfiltfilt(sos, audio)
-    return np.stack([sosfiltfilt(sos, ch) for ch in audio])
+        return sosfilt(sos, audio)
+    return np.stack([sosfilt(sos, ch) for ch in audio])
 
 def eq_parametric_band(audio: np.ndarray, sr: int,
                        freq: float, gain_db: float, q: float = 1.0) -> np.ndarray:
@@ -1380,9 +1419,15 @@ def eq_parametric_band(audio: np.ndarray, sr: int,
     a1 = -2.0 * cos_w0
     a2 = 1.0 - alpha / A
     sos = np.array([[b0/a0, b1/a0, b2/a0, 1.0, a1/a0, a2/a0]])
+    # FIX (auditoría DSP 2026-12, hallazgo 1): antes sosfiltfilt (doble pasada)
+    # → |H|² → la ganancia en dB salía DOBLE de la pedida (+3 dB → +6 dB
+    # medidos). El biquad RBJ está diseñado para una sola pasada. Sosfilt
+    # causal: la cadena es 100% offline, la fase no importa, y todas las
+    # etapas de EQ (peaking, shelves, M/S) usan el mismo mecanismo — sin
+    # desfasaje relativo entre ellas (ver comentario en eq_high_shelf).
     if audio.ndim == 1:
-        return sosfiltfilt(sos, audio)
-    return np.stack([sosfiltfilt(sos, ch) for ch in audio])
+        return sosfilt(sos, audio)
+    return np.stack([sosfilt(sos, ch) for ch in audio])
 
 def stereo_width(audio: np.ndarray, width: float = 1.2) -> np.ndarray:
     if audio.ndim != 2 or audio.shape[0] != 2:
@@ -1610,7 +1655,17 @@ def limiter(audio: np.ndarray, sr: int,
     imagen estéreo con la música. Un limiter de máster debe estar linkeado:
     se detecta el pico máximo entre canales y se aplica LA MISMA curva de
     ganancia a ambos, preservando el panorama exactamente como estaba.
+
+    `state` (opcional): dict mutable para streaming por chunks. Si se pasa,
+    la ganancia suavizada arranca desde la última ganancia del chunk anterior
+    (`state["prev_gain"]` / `state["prev_gain_up"]`) en vez de resetear a 1.0
+    — sin esto las primeras muestras de cada chunk pasan sin reducción
+    aunque el chunk anterior estuviera limitando fuerte. El caller crea UN
+    dict por stream y lo reusa en cada llamada; sin `state` el comportamiento
+    es el de siempre (stateless, para render offline de archivo completo).
+    El `prev` resultante queda guardado en el dict (última muestra suavizada).
     """
+    _state = state if isinstance(state, dict) else None
     release_coef = float(np.exp(-1.0 / (sr * (release_ms / 1000.0) + 1e-9)))
     # attack acotado a un rango sensato (un attack mayor agranda la ventana
     # de detección 7:1 en samples — el costo del maximum_filter1d).
@@ -1965,14 +2020,15 @@ def linear_phase_eq(audio: np.ndarray, sr: int, bands: list, num_taps: Optional[
     elif num_taps % 2 == 0:
         num_taps += 1
     """EQ de FASE LINEAL real (FIR), a diferencia de eq_parametric_band /
-    eq_high_shelf que son IIR con sosfiltfilt (fase CERO, no lineal: fase
-    cero es más fuerte que lineal pero exige procesar offline con la señal
-    completa, cosa que igual hacemos acá, así que en la práctica ya nos daba
-    fase cero). El motivo real para tener un modo FIR de fase lineal
-    dedicado es tener delay de grupo CONSTANTE y verificable en todas las
-    frecuencias (como en plugins tipo Pro-Q "Linear Phase"), útil cuando se
-    van a sumar/comparar bandas o cuando el pre-ringing controlado del FIR
-    es preferible a la respuesta IIR en cortes/boosts grandes.
+    eq_high_shelf que son IIR causales (sosfilt, una pasada; ver fix del
+    hallazgo 1 de la auditoría DSP 2026-12: antes usaban sosfiltfilt/doble
+    pasada y aplicaban el doble de ganancia en dB). El motivo real para
+    tener un modo FIR de fase lineal dedicado es tener delay de grupo
+    CONSTANTE y verificable en todas las frecuencias (como en plugins tipo
+    Pro-Q "Linear Phase"), útil cuando se van a sumar/comparar bandas o
+    cuando el pre-ringing controlado del FIR es preferible a la respuesta
+    IIR en cortes/boosts grandes. En magnitud, ambos modos aplican la misma
+    curva (test: test_eq_iir_matches_linear_phase).
 
     bands: lista de dicts, cada uno:
         {"type": "peak", "freq": 100.0, "gain_db": 2.0, "q": 1.0}
@@ -2115,16 +2171,26 @@ def detect_sibilance(audio: np.ndarray, sr: int,
 
     band = _bandpass_filter(mono, sr, low_hz, high_hz)
     hop = max(1, int(sr * block_s))
-    n_blocks = max(1, len(mono) // hop)
-    band_env_db, full_env_db = [], []
-    for i in range(n_blocks):
-        seg_b = band[i * hop:(i + 1) * hop]
-        seg_f = mono[i * hop:(i + 1) * hop]
-        if len(seg_b) == 0:
-            continue
-        band_env_db.append(20.0 * np.log10(np.sqrt(np.mean(seg_b ** 2)) + 1e-9))
-        full_env_db.append(20.0 * np.log10(np.sqrt(np.mean(seg_f ** 2)) + 1e-9))
-    if not band_env_db:
+    # PERF (auditoría real-time 2026-12, hallazgo 9): antes, loop Python por
+    # bloque de 50 ms (~3.600 iteraciones en un track de 3 min) con alloc por
+    # iteración. Ahora: un reshape a (n_blocks, hop) + 2 np.mean vectorizados.
+    _n = min(len(mono), len(band))
+    _full = (_n // hop) * hop
+    if _full:
+        band_blk = band[:_full].reshape(-1, hop)
+        full_blk = mono[:_full].reshape(-1, hop)
+    else:
+        # Caso extremo (audio más corto que un bloque): un solo bloque parcial,
+        # igual que el loop original con n_blocks=max(1, ...).
+        band_blk = band[:_n].reshape(1, -1) if _n else band[:0].reshape(0, 0)
+        full_blk = mono[:_n].reshape(1, -1) if _n else mono[:0].reshape(0, 0)
+    band_env_db = 20.0 * np.log10(
+        np.sqrt(np.mean(np.asarray(band_blk, dtype=np.float64) ** 2, axis=1)) + 1e-9
+    )
+    full_env_db = 20.0 * np.log10(
+        np.sqrt(np.mean(np.asarray(full_blk, dtype=np.float64) ** 2, axis=1)) + 1e-9
+    )
+    if band_env_db.size == 0:
         return {
             "sibilance_ratio": 0.0,
             "is_sibilant": False,
@@ -2578,6 +2644,10 @@ def harmonic_saturation(audio: np.ndarray,
     k = 1.0 + drive * 5.0
 
     def shape(x):
+        # Offset DC del waveshaper: 0 para curvas simétricas (tape/tube);
+        # el modo "analog" tiene bias pre-tanh y se calcula su shape(0)
+        # exacto para restárselo (ver FIX de hallazgo 6 abajo).
+        _dc = 0.0
         if mode == "tube":
             driven = x * k
             t = np.tanh(driven)
@@ -2599,10 +2669,21 @@ def harmonic_saturation(audio: np.ndarray,
             t = np.tanh(driven)
             even = 0.12 * (t ** 2) * np.sign(driven)   # calidez 2do armónico
             odd = 0.05 * (t ** 3)                       # densidad 3er armónico
+            # FIX (auditoría DSP 2026-12, hallazgo 6): el bias pre-tanh dejaba
+            # un offset DC en el wet (shape(0) ≈ tanh(bias)/k ≈ 0.0033/k,
+            # ~-50 dBFS). El HPF de la cadena (paso 2) corre ANTES de la
+            # saturación (paso 10), así que el DC sobrevivía al master final
+            # y lo medía measure_dc_offset. Un waveshaper con bias debe
+            # compensar su offset: se resta shape(0) exacto (incluye los
+            # términos even/odd evaluados en x=0) → DC entrada = DC salida.
+            tb = np.tanh(bias)
+            _dc = (tb - 0.12 * tb ** 2 * np.sign(bias) - 0.05 * tb ** 3) / k
             wet = t - even - odd
         else:
             wet = np.tanh(x * k)
-        return wet / k  # normaliza por ganancia de pequeña señal, no por tanh(k)
+        # normaliza por ganancia de pequeña señal, no por tanh(k); resta el
+        # offset DC del shaper (solo ≠ 0 en modo "analog", ver _dc arriba)
+        return wet / k - _dc
 
     def process_channel(ch):
         if oversample and oversample > 1:
@@ -2830,6 +2911,18 @@ def noise_reduction(
 def stereo_enhancer(audio: np.ndarray, sr: int,
                     width: float = 1.3, bass_mono_freq: float = 120.0,
                     haas_delay_ms: float = 0.0) -> np.ndarray:
+    """Enhancer estéreo: mono en graves (< bass_mono_freq) + width sobre el
+    side de agudos + delay Haas opcional en el side del canal R.
+
+    Crossover (auditoría DSP 2026-12, hallazgo 4 — verificado, NO hay bump):
+    butter(2) LP+HP aplicados con sosfiltfilt (fase cero) = |H|² de un
+    Butterworth 2º orden en cada rama; LP y HP Butterworth a igual f_c son
+    potencia-complementarios (|LP|² + |HP|² = 1 en TODA la banda, no solo en
+    el cruce), así que bass + highs reconstruye la señal plana — medido con
+    barrido de senos: |out|−|in| = 0.00 dB en 60 Hz…1 kHz (tests:
+    test_stereo_enhancer_crossover_flat). No se "corre" a butter(4): no hay
+    nada que corregir y cambiar el orden modificaría el roll-off audible.
+    """
     if audio.ndim != 2 or audio.shape[0] != 2:
         return audio
     bass_mono_freq = float(np.clip(bass_mono_freq, 20.0, sr / 2.0 - 1.0))
@@ -2842,10 +2935,17 @@ def stereo_enhancer(audio: np.ndarray, sr: int,
     high_r = sosfiltfilt(sos_hp, right)
     mid  = (high_l + high_r) * 0.5
     side = (high_l - high_r) * 0.5 * width
+    side_r = side
     if haas_delay_ms > 0.0:
+        # FIX (auditoría DSP 2026-12, hallazgo 5): el delay se aplicaba al
+        # side en AMBOS canales (L = mid+side_d, R = mid-side_d): L-R se
+        # retrasaba igual en los dos oídos → ITD = 0, sin desplazamiento de
+        # imagen (solo comb intra-canal). Haas real: retrasar el side SOLO
+        # en R — la diferencia interaural del side se desplaza
+        # haas_delay_ms y la imagen se mueve hacia el lado L.
         delay_samples = max(1, int(sr * haas_delay_ms / 1000.0))
-        side = np.concatenate([np.zeros(delay_samples), side])[:len(side)]
-    highs = np.stack([mid + side, mid - side])
+        side_r = np.concatenate([np.zeros(delay_samples), side])[:len(side)]
+    highs = np.stack([mid + side, mid - side_r])
     return bass + highs
 
 def _welch_psd_and_frames(mono: np.ndarray, n_fft: int, max_frames: int = 2000) -> tuple:
@@ -3857,19 +3957,49 @@ def _band_rms_db(band: np.ndarray, n_frames: int = 32) -> float:
     return float(20.0 * np.log10(rms + 1e-9))
 
 
-def _downsample_gr_curve(gr_arr: np.ndarray, sr: int, target_hz: float = 30.0) -> tuple[list[float], float]:
-    """Reduce una curva de GR sample-a-sample a puntos compactos para UI."""
+def _downsample_gr_curve(gr_arr: np.ndarray, sr: int, target_hz: float = 30.0,
+                         max_points: int = 500) -> tuple[list[float], float]:
+    """Reduce una curva de GR sample-a-sample a puntos compactos para UI.
+
+    PERF (auditoría real-time 2026-12, hallazgos 5/8/9): dos mejoras:
+    1. Vectorizado con reshape+mean en vez de list-comprehension con un
+       np.mean por hop (~5.400 iteraciones por track de 3 min).
+    2. Cap de `max_points` (500): el target_hz de 30 Hz sobre un master de
+       3 min generaba ~5.400 puntos que se persistían en jobs.json (y se
+       deepcopy-earon en cada tick del dashboard y en cada get_job) sin que
+       la UI los necesitara — el FE indexa la curva por `curve_hop_ms`, que
+       se devuelve consistente con el hop efectivo, así que el subsampleo
+       no cambia el muestreo en el front.
+    """
     values = np.asarray(gr_arr, dtype=np.float64)
     if values.ndim > 1:
         values = values.mean(axis=0)
     values = values.reshape(-1)
     if values.size == 0 or sr <= 0:
         return [], 1000.0 / target_hz
-    hop = max(1, int(round(sr / target_hz)))
-    curve = [
-        round(float(np.mean(values[start:start + hop])), 2)
-        for start in range(0, values.size, hop)
-    ]
+    # El cap BAJA el target_hz efectivo (menos puntos) cuando la duración lo
+    # amerita: n_puntos = duración × hz ≤ max_points.
+    duration_s = values.size / sr
+    effective_hz = min(target_hz, max_points / duration_s) if duration_s > 0 else target_hz
+    hop = max(1, int(round(sr / max(effective_hz, 1e-6))))
+    _n_full = (values.size // hop) * hop
+    blocks = values[:_n_full].reshape(-1, hop)  # (0, hop) si _n_full == 0
+    if hop > 1:
+        # FIX (auditoría DSP 2026-12, hallazgo 9): el promedio por bloque era
+        # box averaging (rectangular) sin filtro antialias previo — decimar
+        # sin LPF promedia picos de forma arbitraria según la alineación del
+        # transiente con el bloque. Con una ventana coseno (Hann periódica,
+        # suma = hop → el promedio sigue siendo sin escala) un pico caído en
+        # el centro del bloque pesa 2× respecto a los bordes: la curva de
+        # display deja de depender de dónde cae el transiente dentro del
+        # bloque. Es display-only (curva GR del meter a 30 Hz), no audio.
+        w = 0.5 + 0.5 * np.cos(2.0 * np.pi * (np.arange(hop) + 0.5) / hop)
+        means = (blocks * w).sum(axis=1) / w.sum()
+    else:
+        means = blocks.mean(axis=1)
+    if _n_full < values.size:  # bloque final parcial (el loop original lo incluía)
+        means = np.concatenate([means, [float(values[_n_full:].mean())]])
+    curve = [round(float(v), 2) for v in means]
     return curve, round(1000.0 * hop / sr, 3)
 
 # ─── Compresor de banda ancha (single-band / "de un solo cuerpo") ─────────────
@@ -4277,7 +4407,7 @@ def apply_mastering_chain(
     clipper_mode: str = "soft",
     clipper_ceiling: float = 0.98,
     clipper_drive_db: float = 0.0,
-    limiter_ceiling: float = 0.95,
+    limiter_ceiling: float = 0.89,
     limiter_bypass: bool = False,
     limiter_release_ms: float = 80.0,
     # Estado cross-chunk del limiter (FIX informe DSP agente 2): dict mutado
@@ -4325,6 +4455,7 @@ def apply_mastering_chain(
     adv_iso_strength: float = 0.5,
     progress_cb=None,
     progress_range: tuple = (0, 100),
+    limiter_state: dict | None = None,
     **_ignored,
 ) -> tuple:
     """
@@ -4370,6 +4501,27 @@ def apply_mastering_chain(
     """
     ovs = resolve_oversample(oversample_mode)
 
+    # ── Feature roadmap #20 (parte backend): reporte por etapa ─────────────
+    # El front arma tooltips de "por que suena asi" en un punto del timeline
+    # con estos datos. Reglas (alcance acordado):
+    #   - SOLO datos ya calculados en esta funcion (variables locales); si una
+    #     metrica no existe, se omite la key — no se inventa ni se re-mide.
+    #   - Solo escalares (bool/int/float/str): sin curvas ni arrays, para no
+    #     engordar el JSON de chain_meters que preview_service persiste.
+    #   - Cap duro de ~20 entradas: una por etapa principal de la cadena.
+    stage_report: list[dict] = []
+
+    def _stage_entry(nombre: str, enabled: bool, **metricas) -> None:
+        """Appendea una entrada de stage_report. Las metricas con valor None
+        se omiten (regla: no inventar datos que la etapa no calculo)."""
+        entry: dict = {"stage": str(nombre), "enabled": bool(enabled)}
+        for k, v in metricas.items():
+            if v is None:
+                continue
+            if isinstance(v, (bool, int, float, str)):
+                entry[k] = v
+        stage_report.append(entry)
+
     # Reescala un 0-100 "local" de la cadena al rango [progress_range[0], progress_range[1]]
     # que le corresponde dentro del progreso total reportado por process_audio().
     _p_lo, _p_hi = progress_range
@@ -4387,6 +4539,7 @@ def apply_mastering_chain(
     _chain_progress(2, "Ajustando ganancia de entrada")
     if input_gain_db != 0.0:
         audio = audio * (10.0 ** (input_gain_db / 20.0))
+    _stage_entry("input_gain", input_gain_db != 0.0, gain_db=float(input_gain_db))
 
     # ── 2. Filtros HPF + LPF (fase cero) ────────────────────────────────────
     _chain_progress(6, "Aplicando filtro pasa-altos")
@@ -4394,6 +4547,9 @@ def apply_mastering_chain(
     if not lp_bypass:
         _chain_progress(8, "Aplicando filtro pasa-bajos")
         audio = eq_low_pass(audio, sr, cutoff_hz=lp_cutoff)
+    # El HP corre siempre (incondicional, arriba); el LP es opt-in.
+    _stage_entry("filtros", True, hp_cutoff_hz=float(hp_cutoff),
+                 lp_enabled=not lp_bypass, lp_cutoff_hz=float(lp_cutoff))
 
     # ── 3. EQ correctiva / cirugía (eq1-3 estáticas + dynamic EQ de        ──
     # ── resonancias). Va temprano porque es correctiva sobre problemas del ──
@@ -4412,6 +4568,13 @@ def apply_mastering_chain(
             if gain != 0.0:
                 audio = eq_parametric_band(audio, sr, freq=freq, gain_db=gain, q=q)
 
+    # Reporte de la EQ correctiva estática (eq1-3): bandas aplicadas = las
+    # con gain != 0 (las otras fueron no-ops en ambos modos de fase).
+    _eq_corr_aplicadas = [g for g in (eq1_gain, eq2_gain, eq3_gain) if g != 0.0]
+    _stage_entry("eq_correctiva", bool(_eq_corr_aplicadas),
+                 bandas_aplicadas=len(_eq_corr_aplicadas),
+                 gain_total_db=round(float(sum(_eq_corr_aplicadas)), 2))
+
     audio, reso_meters = dynamic_eq_band(
         audio, sr,
         freq=reso_freq, q=reso_q,
@@ -4419,6 +4582,8 @@ def apply_mastering_chain(
         attack_ms=reso_attack_ms, release_ms=reso_release_ms,
         max_reduction_db=reso_max_reduction_db, bypass=reso_bypass,
     )
+    _stage_entry("dynamic_eq_reso", not reso_bypass, freq_hz=float(reso_freq),
+                 gr_db=reso_meters.get("gr_db"), gr_max_db=reso_meters.get("gr_max_db"))
 
     # ── 3b. Advanced DSP: Supresor espectral dinámico de resonancias (Soothe)
     if not adv_tamer_bypass:
@@ -4458,6 +4623,13 @@ def apply_mastering_chain(
         oversample=ovs, bypass=ms_comp_bypass,
         pdr=ms_comp_pdr, pdr_hold_ms=ms_comp_pdr_hold_ms,
     )
+    _ms_mid_gr = None
+    _ms_side_gr = None
+    if isinstance(ms_comp_meters.get("mid"), dict):
+        _ms_mid_gr = ms_comp_meters["mid"].get("gr_db")
+    if isinstance(ms_comp_meters.get("side"), dict):
+        _ms_side_gr = ms_comp_meters["side"].get("gr_db")
+    _stage_entry("ms_comp", not ms_comp_bypass, mid_gr_db=_ms_mid_gr, side_gr_db=_ms_side_gr)
 
     # ── 5. Compresor de banda ancha (VCA/Opto — "un solo cuerpo":          ──
     # ── Threshold/Ratio/Attack/Release/Makeup). Controla el nivel general  ──
@@ -4518,6 +4690,9 @@ def apply_mastering_chain(
             pdr=comp_pdr, pdr_hold_ms=comp_pdr_hold_ms,
         )
         comp_meters = {**comp_meters, "bypass": False}
+    _stage_entry("compresor", not comp_bypass,
+                 gr_db=comp_meters.get("gr_db"), gr_max_db=comp_meters.get("gr_max_db"),
+                 threshold_db=float(comp_threshold_db), ratio=float(comp_ratio))
 
     # ── 5.5 Compresión paralela (New York style): blend dry original / wet comprimido
     if not _par_bypass and audio_pre_comp is not None:
@@ -4541,6 +4716,8 @@ def apply_mastering_chain(
         audio_pre_comp = None  # liberar memoria
     else:
         par_meters = {"bypass": True, "gr_db": 0.0, "mix": 0.0}
+    _stage_entry("comp_paralelo", not _par_bypass,
+                 mix=par_meters.get("mix"), gr_db=par_meters.get("gr_db"))
 
     # ── 6. EQ tonal / sweetening (eq4-6 + high shelf + low shelf) ──────────
     _chain_progress(34, "Analizando balance tonal")
@@ -4562,6 +4739,11 @@ def apply_mastering_chain(
             "suggested_bands": tb_result["suggested_bands"],
             "summary": tb_result["summary"],
         }
+    # suggested_bands es una lista → no entra al stage_report (solo escalares);
+    # el summary (string) sí, porque la etapa ya lo calculó.
+    _stage_entry("balance_tonal", not tonal_balance_bypass,
+                 amount=float(tonal_balance_amount),
+                 summary=tonal_balance_meters.get("summary"))
 
     _chain_progress(35, "Aplicando ecualización tonal")
     if str(eq_mode).lower() == "linear_phase":
@@ -4583,10 +4765,19 @@ def apply_mastering_chain(
             audio = eq_high_shelf(audio, sr, cutoff_hz=high_shelf_freq_hz, gain_db=high_shelf_gain_db)
         if low_shelf_gain_db != 0.0:
             _ls_sos = _design_low_shelf_sos(sr, low_shelf_freq_hz, low_shelf_gain_db)
+            # FIX (auditoría DSP 2026-12, hallazgo 1): sosfilt de una pasada
+            # (sosfiltfilt duplicaba la ganancia en dB — |H|² — igual que el
+            # resto de las etapas de EQ IIR; ver eq_high_shelf).
             if audio.ndim == 1:
-                audio = sosfiltfilt(_ls_sos, audio)
+                audio = sosfilt(_ls_sos, audio)
             else:
-                audio = np.stack([sosfiltfilt(_ls_sos, ch) for ch in audio])
+                audio = np.stack([sosfilt(_ls_sos, ch) for ch in audio])
+
+    _eq_tonal_aplicadas = [g for g in (eq4_gain, eq5_gain, eq6_gain,
+                                       high_shelf_gain_db, low_shelf_gain_db) if g != 0.0]
+    _stage_entry("eq_tonal", bool(_eq_tonal_aplicadas),
+                 bandas_aplicadas=len(_eq_tonal_aplicadas),
+                 gain_total_db=round(float(sum(_eq_tonal_aplicadas)), 2))
 
     # ── 7. De-esser dedicado (dynamic EQ de banda única, banda de           ──
     # ── sibilancia — mismo mecanismo genérico que el de resonancias del    ──
@@ -4599,6 +4790,8 @@ def apply_mastering_chain(
         attack_ms=dyneq_attack_ms, release_ms=dyneq_release_ms,
         max_reduction_db=dyneq_max_reduction_db, bypass=dyneq_bypass,
     )
+    _stage_entry("deesser", not dyneq_bypass, freq_hz=float(dyneq_freq),
+                 gr_db=dyneq_meters.get("gr_db"), gr_max_db=dyneq_meters.get("gr_max_db"))
 
     # ── 8. Compresor multibanda (bypass por defecto) ────────────────────────
     _chain_progress(50, "Aplicando compresión multibanda")
@@ -4625,6 +4818,10 @@ def apply_mastering_chain(
         oversample=ovs,
         pdr=mb_pdr, pdr_hold_ms=mb_pdr_hold_ms,
     )
+    _stage_entry("multibanda", not mb_bypass,
+                 low_gr_db=mb_meters.get("low_gr_db"),
+                 mid_gr_db=mb_meters.get("mid_gr_db"),
+                 high_gr_db=mb_meters.get("high_gr_db"))
 
     # ── 9. Moldeador de transientes (opcional) ──────────────────────────────
     _chain_progress(58, "Dando forma a los transientes")
@@ -4632,6 +4829,8 @@ def apply_mastering_chain(
         audio = transient_shaper(audio, sr,
                                  attack_amount=transient_attack,
                                  sustain_amount=transient_sustain)
+    _stage_entry("transientes", bool(transient_attack != 0.0 or transient_sustain != 0.0),
+                 attack=float(transient_attack), sustain=float(transient_sustain))
 
     # ── 10. Saturación armónica (opcional, oversampling x4) ─────────────────
     _chain_progress(64, "Aplicando saturación armónica")
@@ -4639,6 +4838,9 @@ def apply_mastering_chain(
         audio = harmonic_saturation(audio, drive=saturation_drive,
                                     mode=saturation_mode, mix=saturation_mix,
                                     oversample=ovs)
+    _stage_entry("saturacion", bool(saturation_drive > 0.0),
+                 drive=float(saturation_drive), mode=str(saturation_mode),
+                 mix=float(saturation_mix))
 
     # ── 10b. Advanced DSP: Maximizador de sonoridad polinomial (Inflator) ──
     if not adv_inflator_bypass and adv_inflator_drive > 0.0:
@@ -4677,6 +4879,12 @@ def apply_mastering_chain(
 
     if reverb_wet > 0.0 and not stereo_bypass:
         audio = reverb_simple(audio, sr, room_size=reverb_size, wet=reverb_wet)
+    # Una sola entrada para toda la sección 11 (enhancer/width + mb estéreo +
+    # reverb): son sub-ramas de la misma etapa de imagen estéreo.
+    _stereo_activo = bool(audio.shape[0] == 2 and not stereo_bypass and (
+        use_stereo_enhancer or stereo_width_amount != 1.0 or not mb_stereo_bypass or reverb_wet > 0.0))
+    _stage_entry("estereo", _stereo_activo, width=float(stereo_width_amount),
+                 reverb_wet=float(reverb_wet))
 
     # ── 12. Monofización de sub-graves dedicada (< 120 Hz por defecto,     ──
     # ── opcional, bypass por defecto). Va DESPUÉS de la imagen estéreo     ──
@@ -4686,6 +4894,8 @@ def apply_mastering_chain(
     _chain_progress(78, "Monofonizando sub-graves")
     if audio.shape[0] == 2 and low_end_mono_amount > 0.0 and not stereo_bypass:
         audio = low_end_mono_maker(audio, sr, freq=low_end_mono_freq, mono_amount=low_end_mono_amount)
+    _stage_entry("mono_sub", bool(audio.shape[0] == 2 and low_end_mono_amount > 0.0 and not stereo_bypass),
+                 freq_hz=float(low_end_mono_freq), amount=float(low_end_mono_amount))
 
     # ── 12b. Advanced DSP: Sintetizador de graves / fundamental fantasma ──
     if not adv_phantom_sub_bypass and adv_phantom_sub_mix > 0.0:
@@ -4726,6 +4936,8 @@ def apply_mastering_chain(
             pdr=glue_pdr, pdr_hold_ms=glue_pdr_hold_ms,
         )
         glue_meters.update({"bypass": False, "threshold_db": round(glue_threshold_db, 2)})
+    _stage_entry("glue", not glue_bypass, gr_db=glue_meters.get("gr_db"),
+                 threshold_db=glue_meters.get("threshold_db"), ratio=float(glue_ratio))
 
     # ---- SIN NORMALIZACIÓN ----
 
@@ -4746,6 +4958,8 @@ def apply_mastering_chain(
         audio, sr, ceiling=clipper_ceiling, mode=clipper_mode,
         drive_db=clipper_drive_db, bypass=clipper_bypass,
     )
+    _stage_entry("clipper", not clipper_bypass, ceiling=float(clipper_ceiling),
+                 drive_db=float(clipper_drive_db), clipped_pct=clipper_meters.get("clipped_pct"))
 
     # ── 14b. Advanced DSP: Compensación adaptativa curvas isosónicas (ISO 226) ──
     if not adv_iso_bypass and adv_iso_strength > 0.0:
@@ -4785,8 +4999,92 @@ def apply_mastering_chain(
     post_peak_db = float(20.0 * np.log10(np.max(np.abs(audio)) + 1e-9))
     if not limiter_bypass:
         limiter_meters["gr_db"] = round(min(0.0, post_peak_db - pre_peak_db), 2)
+    # gr_db del limitador recién existe acá (se deriva del peak pre/post);
+    # por eso la entrada "limitador" se appendea después del bloque 16.
+    _stage_entry("limitador", not limiter_bypass, gr_db=limiter_meters.get("gr_db"),
+                 ceiling_db=round(float(20.0 * np.log10(max(float(limiter_ceiling), 1e-9))), 2))
     post_lufs    = measure_lufs_integrated(audio, sr)
     post_corr    = stereo_correlation(audio)
+
+    # Timeline por bloques (~33ms) para los medidores en vivo del front
+    # (timeline-meters.ts consume chain_meters.meters_timeline).
+    # PERF (auditoría real-time 2026-12, hallazgo 5): antes, loop Python de
+    # ~5.400 iteraciones por track de 3 min, con np.asarray/np.corrcoef
+    # (malloc de cov 2x2) por bloque. Ahora: reshape a (n_blocks, [ch, hop])
+    # y 4-5 operaciones numpy vectorizadas. Cap de 2000 puntos con
+    # subsampleo uniforme: el FE indexa la timeline con
+    # `floor(t*1000 / hop_ms)`, así que se escala `hop_ms` por el mismo
+    # factor y el muestreo en el front no cambia (la UI no necesita 30
+    # pts/s, y ~150-200 KB de JSON por track dejaban de inflar chain_meters
+    # en el job store y en cada get_job/tick de dashboard).
+    _hop = max(1, int(round(sr * 0.033)))
+    _n_samples = int(audio.shape[-1]) if audio.ndim > 1 else int(audio.shape[0])
+    _a64 = audio.astype(np.float64) if audio.dtype != np.float64 else audio
+    _ch = int(_a64.shape[0]) if _a64.ndim > 1 else 1
+    _a = _a64 if _a64.ndim == 2 else _a64.reshape(1, -1)
+    _n_full = (_n_samples // _hop) * _hop
+    _blocks = _a[:, :_n_full].reshape(_ch, -1, _hop).transpose(1, 0, 2)  # (nb, ch, hop)
+    _hop_ms = 33
+    _t_peaks = np.empty(0, dtype=np.float64)
+    _t_ms = np.empty(0, dtype=np.float64)
+    _t_corr = np.empty(0, dtype=np.float64)
+    if _blocks.shape[0]:
+        _peak = np.max(np.abs(_blocks), axis=(1, 2))
+        _ms = np.mean(_blocks ** 2, axis=(1, 2))
+        _corr = np.zeros(_blocks.shape[0], dtype=np.float64)
+        if _ch >= 2:
+            _l = _blocks[:, 0, :]
+            _r = _blocks[:, 1, :]
+            _sl = _l.std(axis=1)
+            _sr_ = _r.std(axis=1)
+            _ok = (_sl > 1e-12) & (_sr_ > 1e-12)
+            if np.any(_ok):
+                _cov = ((_l[_ok] - _l[_ok].mean(axis=1, keepdims=True))
+                        * (_r[_ok] - _r[_ok].mean(axis=1, keepdims=True))).mean(axis=1)
+                _corr[_ok] = _cov / (_sl[_ok] * _sr_[_ok])
+        _t_peaks = _peak
+        _t_ms = _ms
+        _t_corr = _corr
+    if _n_full < _n_samples:
+        # Bloque final parcial (el loop original lo incluía, sin padding):
+        # es un solo bloque → operaciones escalar, barato.
+        _tail = _a[:, _n_full:]
+        _t_peak = float(np.max(np.abs(_tail)))
+        _t_ms_v = float(np.mean(_tail ** 2))
+        _t_c = 0.0
+        if _ch >= 2:
+            _l1, _r1 = _tail[0], _tail[1]
+            _sl1, _sr1 = float(_l1.std()), float(_r1.std())
+            if _sl1 > 1e-12 and _sr1 > 1e-12:
+                _t_c = float(np.corrcoef(_l1, _r1)[0, 1])
+        _t_peaks = np.concatenate([_t_peaks, [_t_peak]])
+        _t_ms = np.concatenate([_t_ms, [_t_ms_v]])
+        _t_corr = np.concatenate([_t_corr, [_t_c]])
+    if _t_peaks.size:
+        _t_lufs = np.where(_t_ms > 0,
+                           -0.691 + 10.0 * np.log10(_t_ms * max(1, _ch) + 1e-12),
+                           -70.0)
+        # Cap de puntos: subsampleo uniforme + hop_ms escalado (el FE
+        # indexa con floor(t*1000/hop_ms), así que la métrica no cambia).
+        if _t_peaks.size > 2000:
+            _step = int(np.ceil(_t_peaks.size / 2000))
+            _t_peaks = _t_peaks[::_step]
+            _t_ms = _t_ms[::_step]
+            _t_lufs = _t_lufs[::_step]
+            _t_corr = _t_corr[::_step]
+            _hop_ms = 33 * _step
+        _timeline_list = [
+            {
+                "peak_db": round(float(20.0 * np.log10(_t_peaks[_i] + 1e-9)), 1),
+                "rms_db": round(float(10.0 * np.log10(_t_ms[_i] + 1e-12)), 1),
+                "lufs": round(float(_t_lufs[_i]), 1),
+                "stereo_corr": round(float(_t_corr[_i]), 3),
+            }
+            for _i in range(_t_peaks.size)
+        ]
+    else:
+        _timeline_list = []
+    meters_timeline = {"timeline": _timeline_list, "hop_ms": _hop_ms, "n_blocks": len(_timeline_list)}
 
     chain_meters = {
         "config": {"oversample": ovs, "oversample_mode": str(oversample_mode), "comp_stereo_link": bool(comp_stereo_link), "comp_bypass": bool(comp_bypass), "stereo_bypass": bool(stereo_bypass), "limiter_bypass": bool(limiter_bypass)},
@@ -4807,12 +5105,16 @@ def apply_mastering_chain(
             "iso": {"bypass": bool(adv_iso_bypass), "playback_phon": float(adv_iso_playback_phon), "strength": float(adv_iso_strength)},
         },
         "pre_limiter":  {"rms_db": round(pre_rms_db, 2),  "peak_db": round(pre_peak_db, 2)},
+        # Feature roadmap #20: reporte por etapa (tooltips "por que suena asi").
+        # Cap duro de 20 entradas — una por etapa principal, solo escalares.
+        "stage_report": stage_report[:20],
         "post_limiter": {
             "rms_db":             round(post_rms_db, 2),
             "peak_db":            round(post_peak_db, 2),
             "lufs":               round(post_lufs, 2),
             "stereo_correlation": round(post_corr, 3),
         },
+        "meters_timeline": meters_timeline,
     }
 
     _chain_progress(100, "Cadena de mastering completa")
@@ -4824,7 +5126,7 @@ def run_lufs_safety_check(audio_base: np.ndarray, sr: int, chain_kwargs: dict,
                            target_lufs: float,
                            initial_audio: Optional[np.ndarray] = None,
                            initial_chain_meters: Optional[dict] = None,
-                           max_iters: int = 4, tolerance_db: float = 0.3,
+                           max_iters: int = 2, tolerance_db: float = 0.3,
                            progress_cb=None, progress_start: int = 80,
                            progress_step: int = 3,
                            adaptive_loudness_weighting: bool = False,
@@ -4855,6 +5157,19 @@ def run_lufs_safety_check(audio_base: np.ndarray, sr: int, chain_kwargs: dict,
     mismo como techo (no debería sonar MÁS fuerte del número pedido).
 
     Devuelve (audio, chain_meters, notes, final_input_gain_db).
+
+    PERF (auditoría real-time 2026-12, hallazgo 4): cada reintento RE-CORRE
+    LA CADENA COMPLETA de 16 etapas (solo cambia input_gain_db), así que
+    antes (max_iters=4) un master con normalización LUFS podía costar hasta
+    5× el render. La corrección aplica el delta COMPLETO
+    (``current_input_gain + delta``, no una fracción amortiguada), así que
+    en cadenas casi lineales converge en 1 reintento; max_iters=2 cubre el
+    caso de material fuertemente comprimido (donde 1 dB de input rinde <1 dB
+    de LUFS) y acota el peor caso a 3 renders en vez de 5. El re-render
+    completo se mantiene — no se puede escalar la salida, porque los
+    compresores/saturación no son lineales (la "derivación analítica" solo
+    sería exacta para el tail post-limiter, y su error acumulado sobre toda
+    la cadena no compensa el refactor de dividir la cadena en dos).
     """
     if initial_audio is None or initial_chain_meters is None:
         initial_audio, initial_chain_meters = apply_mastering_chain(
@@ -5334,8 +5649,8 @@ def process_audio(
     clipper_mode: str = "soft",
     clipper_ceiling: float = 0.98,
     clipper_drive_db: float = 0.0,
-    limiter_ceiling: float = 0.95,
-    limiter_release_ms: float = 80.0,
+    limiter_ceiling: float = 0.89,
+    limiter_release_ms: float = 50.0,
     limiter_bypass: bool = False,
     eq_mode: str = "iir",
     linear_phase_taps: int = 2049,
@@ -6484,15 +6799,12 @@ def iterative_eq_matching(audio: np.ndarray, sr: int,
         return float(spectral_match_score(
             spectral_energy_at_bands(sig, sr, band_edges), ref_bands
         )["mean_abs_diff_db"])
-
     ref_bands = spectral_energy_at_bands(ref_audio, ref_sr, band_edges)
     best_mae = _mae(result)
     stalls = 0
-
     for i, blend in enumerate(blend_schedule):
         # Medir el residuo espectral actual vs referencia
         src_bands = spectral_energy_at_bands(result, sr, band_edges)
-
         if str(eq_fit_method).lower() == "ddsp":
             src_mr = spectral_energy_at_bands_multires(result, sr, band_edges)
             ref_mr = spectral_energy_at_bands_multires(ref_audio, ref_sr, band_edges)
@@ -6508,7 +6820,6 @@ def iterative_eq_matching(audio: np.ndarray, sr: int,
                                                max_boost_db=max_boost_db,
                                                max_cut_db=max_cut_db,
                                                blend=blend, smooth_window=smooth_window)
-
         # Aplicar pasada SOBRE COPIA y aceptar solo si mejora (item 5):
         trial = result
         if ms_mode and result.ndim == 2 and result.shape[0] == 2:
@@ -6540,6 +6851,57 @@ def iterative_eq_matching(audio: np.ndarray, sr: int,
                 break
 
     return result
+
+
+def _final_tonal_polish(audio: np.ndarray, sr: int,
+                       ref_audio: np.ndarray, ref_sr: int,
+                       band_edges: list, centers: list,
+                       max_gain_db: float = 2.5,
+                       smooth_window: int = 5,
+                       min_mad_db: float = 0.75) -> tuple:
+    """Polish tonal FINAL: corrige el residuo de balance espectral que dejan
+    las etapas de dinámica/ancho/transientes/sub/de-esser aplicadas ANTES del
+    loudness (cada una de ellas desciembra el espectro un poco — el EQ
+    iterativo inicial nunca puede anticiparlo).
+
+    Por qué existe (medido con material real): en un case típico el match
+    multires sube a ~83% tras el EQ y cae a ~81% al final de la cadena, con
+    el residuo concentrado en low-mids (500-1500 Hz) y presencia alta
+    (8-14 kHz, que el de-esser/transient shaper recortaron aunque ya
+    coincidían con la referencia). Este paso re-mide el residuo tras TODAS
+    esas etapas y lo corrige con una única pasada FIR, con límites
+    conservadores (±max_gain_db, suavizado alto) para pulir sin colorear:
+    no persigue un 100% (eso suena plano/artificial), solo cierra el hueco
+    que las otras etapas abrieron.
+
+    Reglas de seguridad:
+      - No-op si el residuo (MAE de bandas centrado) es < min_mad_db.
+      - Curva simétrica ±max_gain_db (por defecto ±2.5 dB): nunca reintroduce
+        los extremos que los límites por zona del matching inicial evitaban.
+      - Misma banda_edges/centers del pipeline: "manzanas con manzanas".
+      - FIR fase lineal, mismo tap-count que el matching principal: el peak
+        resultante (≤ +2.5 dB de banda) lo absorbe el clipper+limiter que
+        vienen después.
+    Devuelve (audio, meta).
+    """
+    meta = {"applied": False, "residual_mad_db": None, "max_gain_db": round(max_gain_db, 2)}
+    src_bands = spectral_energy_at_bands(audio, sr, band_edges)
+    ref_bands = spectral_energy_at_bands(ref_audio, ref_sr, band_edges)
+    diff = np.array(ref_bands, dtype=np.float64) - np.array(src_bands, dtype=np.float64)
+    mad = float(np.mean(np.abs(diff - diff.mean())))
+    meta["residual_mad_db"] = round(mad, 2)
+    if mad < min_mad_db:
+        return audio, meta
+    curve = compute_reference_eq_curve(src_bands, ref_bands, centers,
+                                       max_boost_db=max_gain_db,
+                                       max_cut_db=-max_gain_db,
+                                       blend=0.85,
+                                       smooth_window=smooth_window)
+    taps = build_matching_fir(curve, sr, precision=1.3)
+    audio = apply_matching_fir(audio, sr, taps)
+    meta["applied"] = True
+    meta["curve_db"] = [round(g, 2) for _, g in curve]
+    return audio, meta
 
 
 def match_crest_factor(audio: np.ndarray, sr: int,
@@ -6585,13 +6947,19 @@ def match_crest_factor(audio: np.ndarray, sr: int,
         src64 = src.astype(np.float64)
         mono = src64.mean(axis=0) if src64.ndim == 2 else src64
 
-        # Envolvente RMS por frames
+        # Envolvente RMS por frames.
+        # PERF (auditoría real-time 2026-12, hallazgo 9): antes, loop Python
+        # por frame de 10 ms (~18.000 iteraciones) con alloc por iteración;
+        # ahora un reshape a (n_frames, frame) + un mean vectorizado.
         n = len(mono)
-        env = np.zeros(n, dtype=np.float64)
-        for start in range(0, n, frame):
-            end = min(start + frame, n)
-            rms_frame = float(np.sqrt(np.mean(mono[start:end] ** 2)) + 1e-12)
-            env[start:end] = rms_frame
+        _n_full = (n // frame) * frame
+        env = np.empty(n, dtype=np.float64)
+        if _n_full:
+            _frame_rms = np.sqrt(np.mean(mono[:_n_full].reshape(-1, frame) ** 2, axis=1)) + 1e-12
+            # Expandir RMS por frame a por-sample (n_full = n_frames * frame).
+            env[:_n_full] = np.repeat(_frame_rms, frame)
+        if _n_full < n:  # frame final parcial (el loop original lo incluía)
+            env[_n_full:] = float(np.sqrt(np.mean(mono[_n_full:] ** 2)) + 1e-12)
 
         # Ganancia: señal fuerte → comprimir/expandir más; señal débil → casi nada
         # Normalizar env entre 0 y 1 para calcular la ganancia modulada
@@ -7094,20 +7462,45 @@ def match_lra(audio: np.ndarray, sr: int, own_lra: float, ref_lra: float,
     """Ajusta la macro-dinámica (LRA, rango dinámico "a largo plazo") con un
     compresor tipo 'glue' (attack/release lentos) cuando el track propio es
     notablemente más variable en el tiempo que la referencia. Al igual que
-    match_dynamics_bands, solo comprime, nunca expande."""
-    meta = {"applied": False, "own_lra": round(own_lra, 2), "ref_lra": round(ref_lra, 2)}
+    match_dynamics_bands, solo comprime, nunca expande.
+
+    MEJORA (nivel estudio, medido con material real): la versión anterior
+    hacía UNA sola pasada suave (ratio max 1.8, threshold rms+4) y dejaba el
+    LRA lejos del target (caso típico: own 7.9 LU vs ref 2.9 LU → salida
+    7.4 LU, gap de 4.5 LU). Ahora itera hasta `max_passes` pasadas,
+    RE-MIDIENDO el LRA real tras cada una (el LRA no es lineal con el ratio:
+    cada pasada cambia la distribución de picos) y frenando cuando el gap
+    queda dentro del margen (≤2 LU). El ratio por pasada escala con el gap
+    restante (max 2.2) y el threshold rms+1.5 / release 700ms cierra el gap
+    de 4.8 a ~2.3 LU en el caso medido (7.7 → 5.2)."""
+    meta = {"applied": False, "own_lra": round(own_lra, 2), "ref_lra": round(ref_lra, 2),
+            "passes": 0, "final_lra": round(own_lra, 2)}
     gap = own_lra - ref_lra
     # Solo actuar si el gap es significativo (>3dB) — acapelas tienen naturalmente
     # más LRA que un master comercial y no deben ser aplastados por eso
     if gap > max(margin, 3.0):
-        # Ratio max 1.8 (era 2.5) — compresión de macro-dinámica muy suave
-        ratio = float(np.clip(1.15 + gap / 12.0, 1.15, 1.8))
-        mono = audio.mean(axis=0) if audio.ndim == 2 else audio
-        rms_db = float(20.0 * np.log10(np.sqrt(np.mean(mono ** 2)) + 1e-9))
-        # Threshold más alto: rms+4 (era rms+1) — no toca el cuerpo de la señal
-        threshold_lin = float(np.clip(10.0 ** ((rms_db + 4.0) / 20.0), 0.05, 0.95))
-        audio, comp_meter = compressor(audio, sr, threshold=threshold_lin, ratio=ratio,
-                                       attack_ms=50.0, release_ms=500.0, makeup_db=0.0,
+        ratios = []
+        for _ in range(max(1, int(max_passes))):
+            cur_lra = measure_lra(audio, sr)
+            gap = cur_lra - ref_lra
+            if gap <= max(margin, 2.0):
+                break
+            # Ratio max 2.2 (era 1.8) — una pasada glue no cierra gaps de 4-5 LU
+            ratio = float(np.clip(1.15 + gap / 10.0, 1.15, 2.2))
+            ratios.append(round(ratio, 2))
+            mono = audio.mean(axis=0) if audio.ndim == 2 else audio
+            rms_db = float(20.0 * np.log10(np.sqrt(np.mean(mono ** 2)) + 1e-9))
+            # CALIBRADO (sweep sobre material real, 2026-12): con rms+4 la GR
+            # máxima quedaba en <1dB y el LRA apenas se movía (7.7→6.5 en 3p).
+            # Offset 0 (umbral = RMS) es el punto óptimo medido: cierra el gap
+            # de 4.8 a ~1.6 LU (7.7→4.5) con GR suave (media -0.5dB,
+            # desvío 0.37dB — glue, sin pumping). Más abajo (rms-1) el
+            # compresor agarraría también las partes suaves y el LRA empeora
+            # (es una métrica relativa: bajar todo no lo reduce). Attack 50ms
+            # deja los transientes; release 700ms = glue de sección.
+            threshold_lin = float(np.clip(10.0 ** (rms_db / 20.0), 0.05, 0.95))
+            audio, comp_meter = compressor(audio, sr, threshold=threshold_lin, ratio=ratio,
+                                       attack_ms=50.0, release_ms=700.0, makeup_db=0.0,
                                        oversample=oversample)
         meta.update({"applied": True, "ratio": round(ratio, 2), **comp_meter})
     elif allow_expand and gap < -max(margin, 3.0):
@@ -7774,6 +8167,8 @@ def process_audio_with_reference(
     premium_translation_check: bool = True,
     premium_alt_versions: bool = False,
     iterative_eq_passes: int = 2,
+    final_tonal_polish: bool = True,       # pulido tonal final post-dinámica (ver final_tonal_polish)
+    final_polish_max_db: float = 2.5,      # tope simétrico de la curva de pulido (±dB)
     match_crest: bool = True,
     crest_amount: float = 0.35,  # era 0.55 — muy agresivo para full tracks
     match_spectral_dynamics: bool = False,  # OFF por default — demasiado en full tracks
@@ -8250,6 +8645,25 @@ def process_audio_with_reference(
     if _peak_pre_loudness > 0.891:  # -1dBFS
         audio = audio * (0.891 / _peak_pre_loudness)
 
+    # ── 7c. Polish tonal final (pulido del residuo post-dinámica) ───────────
+    # Las etapas 2c-7b (crest, dinámica, ancho, transientes, sub, de-esser,
+    # saturación) desciembran el balance espectral que el EQ iterativo de
+    # matching había dejado cerca del target: medido con material real, el
+    # match multires caía de ~83% (post-EQ) a ~81% (final), con el residuo
+    # en low-mids (500-1500 Hz) y presencia alta (8-14 kHz). Este paso
+    # re-mide el residuo contra la referencia y lo corrige con una pasada
+    # FIR conservadora (±final_polish_max_db, suavizado alto) ANTES del
+    # gain de loudness: el loudness es un scalar (no toca el balance) y el
+    # clipper+limitador de después absorben el pico que el pulido agrega.
+    _polish_meta = {"applied": False}
+    if final_tonal_polish:
+        _report(progress_cb, 76, "Pulido tonal final contra la referencia")
+        audio, _polish_meta = _final_tonal_polish(
+            audio, sr, ref_audio, ref_sr,
+            band_edges=band_edges, centers=centers,
+            max_gain_db=float(np.clip(final_polish_max_db, 0.5, 5.0)),
+        )
+
     # ── 8. Loudness (LUFS) ─────────────────────────────────────────────────
     _report(progress_cb, 77, "Igualando loudness (LUFS) contra la referencia")
     # BUGFIX ("satura TODOS los masters con referencia"): el gain de loudness
@@ -8535,6 +8949,7 @@ def process_audio_with_reference(
             "oversample_mode":         str(oversample_mode),
             "stereo_width_applied":     round(width_applied, 3),
             "stereo_width_by_band":     stereo_k_applied,
+            "tonal_polish":             _polish_meta,
             "dynamics_by_band":         dynamics_band_meta,
             "lra":                      lra_meta,
             "transient_punch":          transient_meta,

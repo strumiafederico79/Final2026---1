@@ -12,6 +12,5 @@ import './../../css/components/toast.css';
 // el módulo aplica el tema guardado en el auto-boot, igual que en la consola.
 import '../features/theme/switcher';
 import { initLoginPage } from '../features/auth/login';
-import '../features/ui/toast';
 
 initLoginPage();

@@ -485,3 +485,102 @@
   letter-spacing: 0.06em;
   color: var(--ui-muted);
 }
+
+/* ── Anchos mínimos vs viewport chico (auditoría: altas #6) ── */
+@media (max-width: 599px) {
+  .reverb-widget__knob-box {
+    min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lw-widget__chart-col { min-width: 0; flex: 1 1 100%; }
+  .lw-widget__side { min-width: 0; flex: 1 1 100%; }
+}
+
+/* ── Controles multiband-transient (migrado desde el widget TS) ── */
+.pro-multiband-transient-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+/* ── Reference Match: diagnostico de balance por bandas (roadmap #8) ── */
+/* Barras horizontales con signo: centro = 0 dB; hacia la derecha el usuario
+   EXCEDE la referencia (rojo ▲), hacia la izquierda le falta (azul ▼). */
+.match-diag {
+  display: grid;
+  gap: var(--space-1, 0.3rem);
+  padding: var(--space-2, 0.5rem);
+  border: 1px solid color-mix(in srgb, var(--ui-border) 55%, transparent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--ui-surface) 55%, transparent);
+}
+.match-diag-summary {
+  font-size: var(--text-xs);
+  color: var(--ui-text);
+  margin-bottom: var(--space-1);
+}
+.match-diag-summary b {
+  font-family: var(--mono);
+  color: var(--ui-accent);
+}
+.match-diag-row {
+  display: grid;
+  grid-template-columns: minmax(86px, auto) 1fr auto minmax(74px, auto);
+  align-items: center;
+  gap: var(--space-2, 0.45rem);
+  font-size: var(--text-xs);
+}
+.match-diag-label {
+  color: var(--ui-text);
+  white-space: nowrap;
+}
+.match-diag-label small {
+  display: block;
+  font-family: var(--mono);
+  font-size: var(--text-2xs, 10px);
+  color: var(--ui-muted);
+}
+.match-diag-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ui-border) 28%, transparent);
+  overflow: hidden;
+}
+.match-diag-bar-zero {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: 100%;
+  background: var(--ui-border);
+}
+.match-diag-bar-fill {
+  position: absolute;
+  top: 1px;
+  height: 8px;
+  border-radius: 4px;
+  opacity: 0.85;
+}
+.match-diag-diff {
+  font-family: var(--mono);
+  text-align: right;
+  white-space: nowrap;
+}
+.match-diag-hint {
+  color: var(--ui-muted);
+  font-size: var(--text-2xs, 10px);
+  white-space: nowrap;
+}
+.match-diag-legend {
+  display: flex;
+  gap: var(--space-3, 0.8rem);
+  margin-top: var(--space-1);
+  font-size: var(--text-2xs, 10px);
+  color: var(--ui-muted);
+}
+.match-diag-empty-state p {
+  margin: 0 0 var(--space-2, 0.45rem);
+  font-size: var(--text-xs);
+  color: var(--ui-muted);
+}

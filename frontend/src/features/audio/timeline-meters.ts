@@ -282,7 +282,6 @@ const realtimeMetersApi: RealtimeMetersApi = {
 const wLGMDM = lg();
 const proFeatures = (wLGMDM.proFeatures = wLGMDM.proFeatures || {});
 proFeatures.realtimeMeters = realtimeMetersApi;
-
 // FIX HMR: antes los listeners de módulo se registraban en cada re-eval y el
 // flag `timelineMetersBound` se escribía pero nunca se leía → se duplicaban.
 // Ahora se retiran los bindings anteriores y el flag sí se consulta.
@@ -315,6 +314,8 @@ bindWindow('lgmdm:preview-telemetry', ((e: Event) => {
   if (tl && tl.timeline && tl.timeline.length) {
     timeline = tl.timeline;
     hopMs = tl.hop_ms || 33;
+    // audit 2026-12: console.log → console.debug (convención del archivo)
+    console.debug('[44-timeline] meters_timeline cargada:', tl.n_blocks, 'bloques, hop=', hopMs, 'ms');
   } else {
     // El backend no emite meters_timeline (compute_meters_timeline nunca se
     // implementó): los medidores siguen funcionando con las curvas GR del
@@ -326,7 +327,6 @@ bindWindow('lgmdm:preview-telemetry', ((e: Event) => {
 }) as EventListener);
 
 bindWindow('lgmdm:logged-out', () => { reset(); });
-
 bindWindow('lgmdm:preview-ready', ((e: Event) => {
   const detail = (e as CustomEvent).detail as { ready?: boolean };
   if (!e || !detail || !detail.ready) {
@@ -341,6 +341,8 @@ bindWindow('lgmdm:preview-ready', ((e: Event) => {
 
 // Sin start() al boot: el loop arranca con el primer telemetry
 // (lgmdm:preview-telemetry) o preview-ready, no a los 60fps en idle.
+// HMR idempotency
+(wLGMDM as Record<string, unknown>).timelineMetersBound = true;
 
 // Cleanup en beforeunload (registrado vía bindWindow para poder retirarlo en HMR)
 bindWindow('beforeunload', () => {

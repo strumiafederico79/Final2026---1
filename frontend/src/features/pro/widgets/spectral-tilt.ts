@@ -23,7 +23,6 @@ interface ThemePalette {
   muted: string;
   bg: string;
 }
-
 function resolvePalette(): ThemePalette | null {
   const tc = lgmdm().themeColors?.();
   if (tc) return tc;
@@ -39,7 +38,6 @@ function resolvePalette(): ThemePalette | null {
     bg: s.getPropertyValue('--ui-surface').trim() || '#0d1220',
   };
 }
-
 const PALETTE = resolvePalette();
 
 const COLOR_BG = PALETTE?.bg ?? '#0d1020';

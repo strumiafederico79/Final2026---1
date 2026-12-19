@@ -10,23 +10,26 @@ import { cachedEl } from '../../core/dom';
 // FIX M-NEW-5: `type AnyEl = HTMLElement | null` eliminado — 0 usos (verificado
 // con grep), dead type (regla 7 AGENTS.md).
 
+// Wrappers delegan en cachedEl (core/dom): un solo camino de lookup cacheado.
 function $(id: string): HTMLElement | null {
-  return document.getElementById(id);
+  return cachedEl(id);
 }
 
 function $canvas(id: string): HTMLCanvasElement | null {
-  return document.getElementById(id) as HTMLCanvasElement | null;
+  return cachedEl<HTMLCanvasElement>(id);
 }
 function $input(id: string): HTMLInputElement | null {
-  return document.getElementById(id) as HTMLInputElement | null;
+  return cachedEl<HTMLInputElement>(id);
 }
 function $select(id: string): HTMLSelectElement | null {
-  return document.getElementById(id) as HTMLSelectElement | null;
+  return cachedEl<HTMLSelectElement>(id);
 }
 function $button(id: string): HTMLButtonElement | null {
-  return document.getElementById(id) as HTMLButtonElement | null;
+  return cachedEl<HTMLButtonElement>(id);
 }
 
+// Espejo de --canvas-square en css/base/tokens.css (goniómetro/vector-sphere 1:1).
+const CANVAS_SQUARE_CSS = 220;
 // Namespace vía el accesor único core/lgmdm (antes: copia local
 // `Record<string, any>` que además no adjuntaba el objeto a window).
 
@@ -741,7 +744,6 @@ interface MetricsShape {
   }
 
   let _audioElCache: HTMLAudioElement | null = null;
-
   function isAudioPlaying() {
     // FIX: use the dedicated audio elements instead of `document.querySelector("audio")`
     // which could match an unrelated <audio> (login page, tutorial, etc.).

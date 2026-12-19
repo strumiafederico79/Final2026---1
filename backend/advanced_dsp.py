@@ -115,21 +115,33 @@ def polynomial_inflator(
     orig_peak = np.max(np.abs(audio)) or 1.0
 
     if curve == "chebyshev":
-        # Chebyshev polynomial T3(x) = 4x³ - 3x adds odd harmonics
-        wet_normalized = audio + drive * (4.0 * audio**3 - 3.0 * audio) * 0.25
-    elif curve == "tanh":
-        # Soft saturation via hyperbolic tangent
-        gain = 1.0 + drive * 3.0
-        wet_normalized = np.tanh(audio * gain) / np.tanh(gain)
+        # Chebyshev polynomial T3(x) = 4x³ - 3x adds odd harmonics.
+        # FIX (auditoría DSP 2026-12, hallazgo 11): la magnitud de
+        # distorsión ahora escala LINEAL con drive:
+        #   wet = audio + drive·0.25·T3(audio)
+        # Antes el término era drive·0.25·T3 DENTRO de wet_normalized y el
+        # blend `audio·(1-d) + wet_normalized·d` lo multiplicaba otra vez por
+        # drive → 0.25·d²·T3: respuesta cuadrática al knob (a drive bajo el
+        # efecto era 4× menor de lo que el usuario espera de un control
+        # lineal). En drive=1.0 el resultado es idéntico al anterior
+        # (d² = d) — solo cambia el mapeo del knob a drive < 1.
+        wet = audio + drive * (4.0 * audio**3 - 3.0 * audio) * 0.25
     else:
-        # Sigmoid polynomial: x / (1 + |x|^k) rescaled
-        k = 1.0 + drive * 2.0
-        abs_audio = np.abs(audio)
-        wet_normalized = np.sign(audio) * (abs_audio / (1.0 + abs_audio**k)) * (1.0 + drive)
+        if curve == "tanh":
+            # Soft saturation via hyperbolic tangent
+            gain = 1.0 + drive * 3.0
+            wet_normalized = np.tanh(audio * gain) / np.tanh(gain)
+        else:
+            # Sigmoid polynomial: x / (1 + |x|^k) rescaled
+            k = 1.0 + drive * 2.0
+            abs_audio = np.abs(audio)
+            wet_normalized = np.sign(audio) * (abs_audio / (1.0 + abs_audio**k)) * (1.0 + drive)
 
-    # Bypass exacto: con drive=0 la curva aplicada altera la dinámica micro.
-    # Interpolamos wet hacia la identidad para que drive=0 sea bypass real.
-    wet = audio * (1.0 - drive) + wet_normalized * drive
+        # Bypass exacto: con drive=0 la curva aplicada altera la dinámica
+        # micro. Interpolamos wet hacia la identidad para que drive=0 sea
+        # bypass real. (Las curvas tanh/sigmoid ya mapean drive de forma
+        # declarada en su parámetro interno — ver comentario del docstring.)
+        wet = audio * (1.0 - drive) + wet_normalized * drive
 
     # Peak-match: ensure output peak equals input peak
     wet_peak = np.max(np.abs(wet)) or 1.0

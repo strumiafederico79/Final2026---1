@@ -537,6 +537,7 @@ async def chat(user_message: str, history: Optional[list] = None,
     return {
         "reply": reply_text,
         "suggested_params": suggested,
+        "source": "gemini",
         "suggestion_summary": (str(data.get("suggestion_summary") or "").strip() or None),
         "suggestion_explanation": (str(data.get("reasoning") or "").strip() or None),
         "source": "gemini",
@@ -1880,7 +1881,7 @@ async def decide_mastering(analysis: Optional[dict], platform_options: list,
         logger.warning(f"Auto-mastering sin IA disponible ({get_unavailable_reason()}), usando heurística.")
         params = _fallback_custom_params(analysis)
         result = {
-            **params, "platform": (platform_options[0] if platform_options else None),
+            **params, "platform": (platform_options[0] if platform_options else None), "source": "fallback",
             "reasoning": (
                 "No se pudo consultar a la IA, así que se calcularon los parámetros con una "
                 "heurística de respaldo en base al rango dinámico, loudness y balance espectral del track."
@@ -1958,7 +1959,7 @@ async def decide_mastering(analysis: Optional[dict], platform_options: list,
     if not data:
         params = _fallback_custom_params(analysis)
         result = {
-            **params, "platform": (platform_options[0] if platform_options else None),
+            **params, "platform": (platform_options[0] if platform_options else None), "source": "fallback",
             "reasoning": (
                 "La IA no devolvió una respuesta válida, así que se calcularon los parámetros "
                 "con una heurística de respaldo en base al análisis del track."
@@ -1997,6 +1998,7 @@ async def decide_mastering(analysis: Optional[dict], platform_options: list,
         "El asistente calculó estos parámetros según el análisis técnico del track."
     )
 
+    result["source"] = "gemini"
     return _apply_optimization(result, audio, sr, pre_analysis=analysis)
 
 

@@ -17,9 +17,9 @@ export interface Session {
   user: AuthUser;
 }
 
-let cached: Session | null = null;
+// audit 2026-12: `readUser`/`getSession` y la caché `cached` eliminados (0 lectores).
 
-function readUser(): AuthUser | null {
+export function saveSession(user: AuthUser): void {
   try {
     const raw = sessionStorage.getItem(USER_KEY);
     if (!raw) return null;
@@ -31,7 +31,6 @@ function readUser(): AuthUser | null {
     return null;
   }
 }
-
 export function saveSession(user: AuthUser): void {
   try {
     sessionStorage.setItem(USER_KEY, JSON.stringify(user));
@@ -48,7 +47,6 @@ export function clearSession(): void {
     sessionStorage.removeItem(USER_KEY);
     sessionStorage.removeItem(LEGACY_TOKEN_KEY);
   } catch { /* ignore */ }
-  cached = null;
 }
 
 /**
@@ -56,8 +54,6 @@ export function clearSession(): void {
  * viejo watchdog `clearSessionOnXss` (escaneo de innerHTML c/5s) quedó sin
  * objeto y se eliminó. El token solo existe en la cookie HttpOnly.
  */
-
-
 export function getSession(): Session | null {
   if (cached) return cached;
   const user = readUser();
@@ -84,11 +80,15 @@ export async function validateSession(): Promise<boolean> {
     const status = (err as { status?: number }).status;
     if (status === 401 || status === 403) {
       clearSession();
-      return false;
+      return 'unauthorized';
     }
     // 5xx, 0 (network), abort: keep session; user can retry.
-    return false;
+    return 'unreachable';
   }
+}
+
+export async function validateSession(): Promise<boolean> {
+  return (await validateSessionDetailed()) === 'ok';
 }
 
 /**

@@ -27,7 +27,7 @@
       }
       ::selection {
         background: color-mix(in srgb, var(--ui-warm) 35%, transparent);
-        color: #fff;
+        color: var(--ui-text);
       }
 
       label:has(> input[type="checkbox"]:checked) {
@@ -47,6 +47,7 @@
   font-size: var(--text-xs);
 }
 
+/* audit 2026-12: .lgjs-s-6b99de8b eliminada (clase legacy sin uso) */
 /* Screen reader only — visually hidden but accessible */
 .sr-only {
   position: absolute;

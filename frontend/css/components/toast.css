@@ -42,27 +42,27 @@
 }
 
 .toast-error {
-  border-color: rgba(255, 71, 87, 0.45);
-  background: rgba(40, 12, 18, 0.95);
-  color: #ffb3bd;
+  border-color: color-mix(in srgb, var(--ui-danger) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-danger) 12%, var(--ui-surface));
+  color: var(--ui-danger);
 }
 
 .toast-success {
-  border-color: rgba(74, 222, 128, 0.45);
-  background: rgba(10, 32, 22, 0.95);
-  color: #b6f5cf;
+  border-color: color-mix(in srgb, var(--ui-good) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-good) 12%, var(--ui-surface));
+  color: var(--ui-good);
 }
 
 .toast-warning {
-  border-color: rgba(251, 191, 36, 0.45);
-  background: rgba(36, 28, 8, 0.95);
-  color: #fde68a;
+  border-color: color-mix(in srgb, var(--ui-warn) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-warn) 12%, var(--ui-surface));
+  color: var(--ui-warn);
 }
 
 .toast-info {
-  border-color: rgba(66, 232, 255, 0.45);
-  background: rgba(8, 24, 36, 0.95);
-  color: #c5f0ff;
+  border-color: color-mix(in srgb, var(--ui-info) 45%, transparent);
+  background: color-mix(in srgb, var(--ui-info) 12%, var(--ui-surface));
+  color: var(--ui-info);
 }
 
 @media (prefers-reduced-motion: reduce) {

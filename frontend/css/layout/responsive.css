@@ -15,7 +15,7 @@
    959 tablet upper / desktop lower (sidebar collapse)
    1280 wide desktop boundary
 
-   layout-shell.css owns its own shell-half breakpoints (700, 959, 480, height 820).
+   layout-shell.css owns its own shell-half breakpoints (760, 959, 480, height 820 / width 960).
    When editing tablet styles, check BOTH this file AND layout-shell.css.
 
    QA checklist por breakpoint (test con Chrome DevTools responsive mode):
@@ -83,7 +83,6 @@
     padding: 8px 12px !important;
     gap: 8px !important;
   }
-
   .logo {
     font-size: var(--text-xl) !important;
   }
@@ -103,14 +102,13 @@
 
   .header-right {
     justify-content: flex-end;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .header-btn {
     padding: 4px 8px !important;
     font-size: var(--text-lg) !important;
   }
-
   /* ≤1100px (comentario original): el chip CPU/RAM cede espacio para que
      SUITE PRO/RACK/TEMA nunca queden fuera de pantalla a la derecha.
      FIX revisión M8 (agente 2): el @media (max-width:1100px) venía anidado
@@ -121,7 +119,6 @@
   .system-stats {
     display: none !important;
   }
-
   /* F5.9 — En ≤360px: header sin texto, solo iconos. Oculta historyToggleBtn
      (icon-only clock) para liberar espacio. Mantiene theme-switcher-btn
      + logout-btn como iconos accesibles via aria-label. */
@@ -142,10 +139,6 @@
       gap: 2px;
     }
   }
-
-  
-  
-  
   /* PANELS */
   .panel-block {
     padding: 8px;
@@ -155,18 +148,23 @@
   .panel-block label {
     font-size: var(--text-sm);
     font-weight: 600;
-    margin-bottom: 4px;
+    margin-bottom: var(--space-1);
   }
 
+  /* GRIDS */
+  .preset-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--space-1);
+  }
   /* Console & Meters Grids */
   .lg-console-main {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .lg-spectrum-row {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .meters-grid {
@@ -180,7 +178,7 @@
 
   .lg-console-topbar {
     grid-template-columns: 1fr;
-    gap: 8px;
+    gap: var(--space-2);
   }
 
   .lg-console-actions {
@@ -211,7 +209,7 @@
 
   /* CARDS */
   .process-card {
-    padding: 8px;
+    padding: var(--space-2);
   }
 
   .process-card-header {
@@ -239,7 +237,7 @@
   .button-row {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-1);
   }
 
   .button-row .btn {
@@ -276,7 +274,7 @@
 
   /* DROPDOWN ZONE */
   .drop-zone {
-    padding: 12px 8px;
+    padding: var(--space-3) var(--space-2);
     border-radius: var(--radius-sm);
   }
 
@@ -288,7 +286,6 @@
     font-size: var(--text-sm);
     margin: 4px 0;
   }
-
   .fft-wrap canvas, .waveform-wrap canvas {
     height: var(--canvas-md);
     width: 100%;
@@ -324,6 +321,7 @@
   }
 }
 
+
 /* ─────────────────────────────────────────────────────────────────────────
     CONSOLIDATED RESPONSIVE RULES (migrated from various files 2026-09-20)
     
@@ -332,10 +330,16 @@
     ───────────────────────────────────────────────────────────────────────── */
 
 /* ─────────────────────────────────────────────────────────────────────────
-    WIDE DESKTOP: ≤ 1280px (consolidated from 1120, 1200, 1280)
+    WIDE DESKTOP dock: 960-1280px (consolidated from 1120, 1200, 1280)
+
+    AUDIT FIX (2026-12): antes este bloque era `max-width: 1280px` SIN scoping
+    inferior y, por orden de carga, ganaba sobre las reglas ≤959 de arriba a
+    TODO ancho ≤1280px (incl. 320px): .pir-grid 4×170px=680px mínimos con
+    overflow-x:hidden → cards 3-4 recortadas e inalcanzables; .chain-r2 2
+    columnas en mobile. Ahora scpeado a 960-1280 (rango real del dock ancho).
     ───────────────────────────────────────────────────────────────────────── */
 
-@media (max-width: 1280px) {
+@media (min-width: 960px) and (max-width: 1280px) {
   /* from chain-family-tabs.css */
   #pasoCadena.chain-r2 .process-card-body {
     grid-template-columns: 1fr 1.2fr;
@@ -345,29 +349,33 @@
   .pir-grid {
     grid-template-columns: repeat(4, minmax(170px, 1fr));
   }
+}
 
+/* TABLET dock: 600-959px (antes max-width:959px; a <600px cae al base
+   auto-fit minmax(180px,1fr) de pro-insert-rack.css, que siempre cabe). */
+@media (min-width: 600px) and (max-width: 959px) {
+  /* from pro-insert-rack.css (was 900px) */
+  .pir-grid {
+    grid-template-columns: repeat(3, minmax(160px, 1fr));
+  }
+}
+@media (max-width: 1280px) {
   /* from utilities.css (was 1120px) */
   .preset-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-/* ─────────────────────────────────────────────────────────────────────────
-    TABLET UPPER: ≤ 959px (consolidated from 860, 900, 960)
-    ───────────────────────────────────────────────────────────────────────── */
 
 @media (max-width: 959px) {
-  
   /* from chain-family-tabs.css (was 900px) */
   #pasoCadena.chain-r2 .process-card-body {
     grid-template-columns: 1fr;
   }
-
   /* from pro-insert-rack.css (was 900px) */
   .pir-grid {
     grid-template-columns: repeat(3, minmax(160px, 1fr));
   }
-
   /* from utilities.css (was 860px and 900px) */
   .analysis-grid,
   .mb-crossover,
@@ -475,7 +483,7 @@
   }
 
   .process-card {
-    padding: 4px;
+    padding: var(--space-1);
   }
 }
 
@@ -484,5 +492,63 @@
   html {
     scroll-behavior: smooth;
   }
+}
+
+/* ── Anchos mínimos vs viewport chico (auditoría: altas #6) ── */
+@media (max-width: 760px) {
+  .dsp-flow-track { min-width: 0; }
+  .pro-table-min { min-width: 0; }
+  .pro-table-head,
+  .pro-table-row {
+    grid-template-columns: 24px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+  .pro-table-row { font-size: var(--text-md); }
+  .pro-table-head > *,
+  .pro-table-row > * { min-width: 0; }
+}
+
+@media (max-width: 599px) {
+  .mxr-channel {
+    grid-template-columns: minmax(88px, 1fr) 56px 56px 44px;
+    gap: 6px;
+    padding: var(--space-2);
+  }
+  .gonio-footer,
+  .sphere-footer { width: min(220px, 100%); }
+}
+
+@media (max-width: 360px) {
+  .mxr-channel {
+    grid-template-columns: minmax(72px, 1fr) 48px 48px 40px;
+    gap: var(--space-1);
+    padding: 6px;
+  }
+  .goniometer-stage { width: min(220px, 100%); height: auto; aspect-ratio: 1; }
+  #lgmdmGoniometerCanvas { width: 100%; height: auto; }
+}
+
+/* ── Alturas en pantallas bajas + grillas sin colapso (auditoría: medias #9/#10) ── */
+.pro-stereo-content > *,
+.pro-grid-2col > *,
+.pro-grid-codecs > * {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .pro-stereo-content { grid-template-columns: 1fr; }
+  .pro-grid-2col { grid-template-columns: 1fr; }
+  .pro-grid-codecs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 599px) {
+  .pro-insert-rack--docked { height: 160px; }
+  :root { --lg-pir-docked-h: 160px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .pro-insert-rack--docked { height: 140px; }
+  :root { --lg-pir-docked-h: 140px; }
+  .pro-dialog-content { min-height: 0; }
 }
 

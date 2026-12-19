@@ -22,10 +22,10 @@
 
 /* ── 1. Left Zone: Brand Lockup ── */
 .header-left {
-  display: flex !important;
-  align-items: center !important;
-  flex: 0 0 auto !important;
-  gap: 12px !important;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: var(--space-3);
 }
 
 .brand-lockup {
@@ -54,7 +54,6 @@
   justify-content: center;
   gap: 1px !important;
 }
-
 .brand-copy .logo {
   font-family: var(--sans);
   font-size: var(--text-xl) !important;
@@ -86,6 +85,7 @@
   pointer-events: none;
 }
 
+/* audit 2026-12: canónico — geometría/fuente de lgmdm-studio.css; el skin sigue pintando bg/glow */
 .system-chip {
   display: inline-flex !important;
   align-items: center !important;
@@ -94,6 +94,12 @@
   box-sizing: border-box !important;
   white-space: nowrap !important;
   pointer-events: auto;
+  font-weight: 700;
+  font-size: var(--text-2xs);
+  font-family: var(--mono);
+  letter-spacing: 0.14em;
+  color: var(--ui-text);
+  text-transform: uppercase;
 }
 
 .system-dot {
@@ -104,11 +110,11 @@
 
 /* ── 3. Right Zone: Action Tools & Auth ── */
 .header-right {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: flex-end !important;
-  flex: 0 0 auto !important;
-  gap: 8px !important;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  gap: var(--space-2);
 }
 
 /* Unified Button Geometry (34px) */
@@ -129,11 +135,9 @@
   line-height: 1 !important;
   margin: 0 !important;
 }
-
 .header-btn--wide {
   letter-spacing: 0.05em !important;
 }
-
 /* Square Icon Buttons */
 #historyToggleBtn {
   width: 34px !important;
@@ -142,7 +146,6 @@
   padding: 0 !important;
   font-size: var(--text-md) !important;
 }
-
 /* Selector de tema (claro/oscuro): botón con ícono + texto, siempre visible.
    Antes era icon-only 34px sin label — fácil de no encontrar en el header. */
 #theme-switcher-btn {
@@ -169,7 +172,7 @@
 }
 
 #auth-user-bar[hidden] {
-  display: none !important;
+  display: none;
 }
 
 .auth-user-name {

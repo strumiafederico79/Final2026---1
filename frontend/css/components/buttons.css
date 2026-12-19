@@ -149,3 +149,9 @@
         border-color: var(--ui-warn);
         color: var(--ui-warn);
       }
+
+/* ── Iconos SVG en botones (antes style= inline en el fragmento Salida) ── */
+.btn-vector-svg {
+  margin-right: 6px;
+  vertical-align: -2px;
+}

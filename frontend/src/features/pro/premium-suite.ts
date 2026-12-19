@@ -21,10 +21,10 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   const LG = lgmdm();
   const el = (id: string): HTMLElement | null => document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`);
 
-  const $canvas = (id: string): HTMLCanvasElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLCanvasElement | null;
-  const $input = (id: string): HTMLInputElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLInputElement | null;
-  const $select = (id: string): HTMLSelectElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLSelectElement | null;
-  const $button = (id: string): HTMLButtonElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLButtonElement | null;
+  const $canvas = (id: string): HTMLCanvasElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLCanvasElement | null;
+  const $input = (id: string): HTMLInputElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLInputElement | null;
+  const $select = (id: string): HTMLSelectElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLSelectElement | null;
+  const $button = (id: string): HTMLButtonElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLButtonElement | null;
 
   // Tipos locales para los fixes TS (no cambian runtime).
   type CompliancePreset = { name: string; label: string; target_lufs: number; target_peak: number };
@@ -78,6 +78,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   const _audioTap = LGMDM.proFeatures?.audioTap;
   if (!_audioTap) throw new Error('[premium-suite] proFeatures.audioTap bridge no disponible');
   const ensureAudioTap = _audioTap.ensure;
+  const ensurePremiumBranch = _audioTap.ensurePremiumBranch; // audit 2026-12: rama goniómetro/bandas lazy
   const teardownAudioTap = _audioTap.teardown;
   const _bandSpecs: readonly BandSpec[] = _audioTap.bandSpecs;
 
@@ -101,19 +102,20 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   // Gradient azul (silencio) → cyan (medio, --accent) → rojo (clipping, --danger).
   // F5.10 — LUT pre-computada 256×1 (offscreen canvas) para que el waterfall
   // pinte cada pixel con un solo drawImage, evitando el triple lerp por muestra.
+  const WATERFALL_LUT_W = 256;
   const _WATERFALL_LUT = (() => {
     const c = document.createElement('canvas');
     fitCanvas(c, 256, 1, 1, 'none');
     const g = c.getContext('2d');
     if (!g) return c;
-    const grd = g.createLinearGradient(0, 0, 256, 0);
+    const grd = g.createLinearGradient(0, 0, WATERFALL_LUT_W, 0);
     grd.addColorStop(0.00, '#070c24');
     grd.addColorStop(0.20, '#1a3f8a');
     grd.addColorStop(0.50, '#52f2bd');
     grd.addColorStop(0.78, '#ffd84d');
     grd.addColorStop(1.00, '#ff5f72');
     g.fillStyle = grd;
-    g.fillRect(0, 0, 256, 1);
+    g.fillRect(0, 0, WATERFALL_LUT_W, 1);
     return c;
   })();
 
@@ -872,14 +874,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         : (slot === 'A' ? 'original' : 'master');
 
       if (typeof LGMDM?.ab?.setMode === 'function') {
-        try { LGMDM.ab.setMode(targetMode); } catch (_) {}
+        try { LGMDM.ab.setMode(targetMode); } catch (_) { /* ignore — teardown/best-effort */ }
       }
       if (typeof LGMDM?.console?.setAB === 'function') {
-        try { LGMDM.console.setAB(targetMode); } catch (_) {}
+        try { LGMDM.console.setAB(targetMode); } catch (_) { /* ignore — teardown/best-effort */ }
       }
 
       try {
-        const audio = document.querySelector('#previewAudioWrap audio, #mxrServerPreviewAudio') || LG.previewController?.getAudio?.();
+        const audio = document.querySelector<HTMLAudioElement>('#previewAudioWrap audio, #mxrServerPreviewAudio') || LG.previewController?.getAudio?.();
         if (audio && audio.paused) {
           audio.play().catch(() => {});
         }
@@ -891,7 +893,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         if (consolePlayBtn && consolePlayBtn.textContent.includes('▶')) {
           consolePlayBtn.click();
         }
-      } catch (_) {}
+      } catch (_) { /* ignore — teardown/best-effort */ }
     };
 
     const updateStats = () => {
@@ -978,6 +980,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     }
 
     const tap = ensureAudioTap();
+    if (tap) ensurePremiumBranch(); // audit 2026-12: solo el tab stereo usa goniómetro/bandas
     state.stereo.available = !!tap;
 
     const bandCardsHtml = _bandSpecs.map((spec, i) => `
@@ -1897,7 +1900,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     }
     if (!res.ok) {
       let errText = '';
-      try { errText = await res.text(); } catch (_) {}
+      try { errText = await res.text(); } catch (_) { /* ignore — teardown/best-effort */ }
       throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
     }
     return res;
@@ -2239,6 +2242,17 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       const bar = el('stemSepProgressBar');
       const stage = el('stemSepStageText');
 
+      // audit 2026-12: helpers contra la repetición en los callbacks del poller.
+      const updateSepProgress = (job: { progress?: number; stage?: string }): void => {
+        const pct = job.progress || 0;
+        if (bar) bar.style.width = `${pct}%`;
+        if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
+      };
+      const finishSepUi = (message: string): void => {
+        if (btn) btn.disabled = false;
+        if (status) status.textContent = message;
+      };
+
       try {
         if (btn) btn.disabled = true;
         if (status) status.textContent = 'Enviando track al backend…';
@@ -2248,11 +2262,10 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         fd.append('file', file);
         fd.append('mode', $select('stemSepMode')?.value || 'demucs_4stem');
 
-        const apiBase = window.safeApiBase();
         const res = await apiPostDsp('/stems/separate', fd);
         if (!res.ok) {
           let detail = `HTTP ${res.status}`;
-          try { const text = await res.text(); if (text) detail += `: ${text}`; } catch (_) {}
+          try { const text = await res.text(); if (text) detail += `: ${text}`; } catch (_) { /* ignore — teardown/best-effort */ }
           if (status) status.textContent = `❌ Error: ${detail}`;
           if (btn) btn.disabled = false;
           return;
@@ -2300,7 +2313,6 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
             const pct = jobData.progress || 0;
             if (bar) bar.style.width = `${pct}%`;
             if (stage) stage.textContent = `${jobData.stage || 'Procesando'} (${pct}%)`;
-
             if (jobData.status === 'done') {
               clearInterval(pollInterval); _proIntervals.delete(pollInterval);
               if (btn) btn.disabled = false;
@@ -2366,11 +2378,11 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   // C6 — Track Object URLs creados por tabs DSP / setupABCompare para
   // revocarlos en teardownProFeatures() y evitar leaks de memoria.
   const _proObjectUrls = new Set<string>();
-  // FIX A8: registry de intervals activos (stemsep polling, etc.) para que
-  // teardownProFeatures pueda cancelarlos. Antes el pollInterval era local
-  // al closure del handler click → no se podía cancelar desde afuera → si
-  // el usuario cambiaba de tab mientras el job corría, seguía polleando.
-  const _proIntervals = new Set<ReturnType<typeof setTimeout>>();
+  // FIX A8: registry de intervals activos para que teardownProFeatures
+  // pueda cancelarlos (audit 2026-12: IDs de window.setTimeout vía onTimer).
+  const _proIntervals = new Set<number>();
+  // audit 2026-12: stop() también invalida un tick en vuelo (leak del FIX A8).
+  let stemSepPollStop: (() => void) | null = null;
   function _trackObjectUrl(url: string) {
     _proObjectUrls.add(url);
     return url;
@@ -2383,9 +2395,9 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   }
 
   function teardownProFeatures() {
-    _proObjectUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch (_) {} });
+    _proObjectUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch (_) { /* ignore — teardown/best-effort */ } });
     _proObjectUrls.clear();
-    _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) {} });
+    _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) { /* ignore — teardown/best-effort */ } });
     _proIntervals.clear();
     // FIX revisión: _analysisUpdatedHandler NO se remueve acá. Se registra una
     // sola vez en init() y teardown corre en cada open()/tab-switch; removerlo
@@ -2553,8 +2565,8 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   function _cancelPendingCanvas(tabId: string) {
     const entry = _proPendingCanvas.get(tabId);
     if (!entry) return;
-    try { entry.observer && entry.observer.disconnect(); } catch (_) {}
-    try { clearTimeout(entry.timeoutId); } catch (_) {}
+    try { entry.observer && entry.observer.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ }
+    try { clearTimeout(entry.timeoutId); } catch (_) { /* ignore — teardown/best-effort */ }
     _proPendingCanvas.delete(tabId);
   }
 
@@ -2824,6 +2836,23 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         <label class="pro-label-muted">Pista de Referencia Comercial:</label>
         <input type="file" id="matchRefFile" accept="audio/*" class="pro-file-input">
       </div>
+      <div class="pro-mt-14" id="matchDiagnosisWrap">
+        <label class="pro-label-muted">Diagnostico de balance (medido en cliente):</label>
+        <div id="matchDiagnosis" class="match-diag-empty-state">
+          <p>Sin referencia cargada no hay diagnostico: elegi una para comparar el balance por bandas.</p>
+          <button class="pro-action-btn" id="btnPickRefLibrary" type="button">📚 Elegi una referencia de tu biblioteca</button>
+        </div>
+        <div class="pro-control-row pro-mt-14">
+          <button class="pro-action-btn" id="btnDiagnoseMatch" type="button">🔍 Diagnosticar balance</button>
+        </div>
+      </div>
+      <div class="pro-mt-14">
+        <button class="pro-primary pro-full-width" id="btnOneClickMatch" type="button">🎯 Acercarme a la referencia</button>
+        <p class="pro-caption-muted-tight">
+          Un clic: usa la intensidad sugerida por el diagnostico (clamp 30-70%).
+          El control fino de abajo sigue disponible para el usuario avanzado.
+        </p>
+      </div>
       <div class="pro-control-row pro-mt-14">
         <label>Intensidad del Match:</label>
         <input type="range" min="10" max="100" value="65" id="matchAmount">
@@ -2861,6 +2890,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       const refPicker = $input('matchRefFile');
       const refFile = refPicker && refPicker.files && refPicker.files[0] ? refPicker.files[0] : null;
       if (!tgtFile || !refFile) return;
+      void runMatchDiagnosis();
       const fetchMatch = (
         LGMDM?.proFeatures?.referenceMatchWidget as
           | (ProWidgetClassLike & { fetchMatch?: (target: Blob, reference: Blob, opts: { match_amount: number }) => Promise<unknown> })
@@ -2922,6 +2952,147 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         if (btn) btn.disabled = false;
       }
     });
+
+    // ── Feature roadmap #8: diagnostico previo + match en un clic ──
+    // El diagnostico corre 100% cliente-side (reference-diagnosis.ts):
+    // decode + FFT y diff por bandas del balance espectral. Endpoint
+    // server-side pendiente: POST /dsp/spectral-diff (no implementado).
+
+    // Referencia: file picker del tab o la referencia ya cargada en la
+    // consola (dropZoneRef / biblioteca → state.reference.file).
+    const getMatchRefFile = (): File | null => {
+      const picker = $input('matchRefFile');
+      const f = picker && picker.files && picker.files[0] ? picker.files[0] : null;
+      if (f) return f;
+      const st = LG.state as { reference?: { file?: File | null } } | undefined;
+      return st?.reference?.file instanceof File ? st.reference.file : null;
+    };
+
+    let _lastDiag: SpectralDiagnosis | null = null;
+
+    const renderDiagEmptyState = (): void => {
+      const box = el('matchDiagnosis');
+      if (!box) return;
+      box.classList.add('match-diag-empty-state');
+      box.innerHTML = `
+        <p>Sin referencia cargada no hay diagnostico: elegi una para comparar el balance por bandas.</p>
+        <button class="pro-action-btn" id="btnDiagPickRef" type="button">📚 Elegi una referencia de tu biblioteca</button>`;
+      el('btnDiagPickRef')?.addEventListener('click', () => {
+        (LG.reference as { libraryPicker?: { open?: () => void } } | undefined)?.libraryPicker?.open?.();
+      });
+    };
+
+    const runMatchDiagnosis = async (): Promise<void> => {
+      const box = el('matchDiagnosis');
+      if (!box) return;
+      const tgtFile = getActiveOrPickedFile('referenceMatchFile') || getSelectedFile();
+      const refFile = getMatchRefFile();
+      if (!tgtFile || !refFile) {
+        renderDiagEmptyState();
+        return;
+      }
+      const btn = $button('btnDiagnoseMatch');
+      try {
+        if (btn) btn.disabled = true;
+        box.classList.remove('match-diag-empty-state');
+        box.textContent = '⏳ Decodificando y midiendo balance espectral en cliente…';
+        const diag = await computeSpectralDiagnosis(tgtFile, refFile);
+        _lastDiag = diag;
+        renderSpectralDiagnosis(box, diag);
+        // Precargar la intensidad sugerida en el control fino (el usuario
+        // puede retocarla; el match en un clic usa este mismo valor).
+        const suggestedPct = Math.round(diag.suggested_match_amount * 100);
+        const slider = $input('matchAmount');
+        if (slider) {
+          slider.value = String(suggestedPct);
+          const out = el('matchAmountVal');
+          if (out) out.textContent = `${suggestedPct}%`;
+        }
+        showToast(`Diagnostico listo: diff promedio ${diag.mean_abs_diff_db.toFixed(1)} dB · sugerido ${suggestedPct}%.`, 'success', 3500);
+      } catch (err) {
+        box.classList.add('match-diag-empty-state');
+        box.textContent = `⚠ No se pudo medir el balance: ${(err as Error).message}`;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
+    el('btnDiagnoseMatch')?.addEventListener('click', () => { void runMatchDiagnosis(); });
+
+    el('btnPickRefLibrary')?.addEventListener('click', () => {
+      (LG.reference as { libraryPicker?: { open?: () => void } } | undefined)?.libraryPicker?.open?.();
+    });
+
+    el('btnOneClickMatch')?.addEventListener('click', async () => {
+      const tgtFile = getActiveOrPickedFile('referenceMatchFile') || getSelectedFile();
+      const refFile = getMatchRefFile();
+      if (!tgtFile || !refFile) {
+        showToast('Carga tu track y una referencia (archivo o biblioteca) antes de acercarte.', 'warning', 4500);
+        return;
+      }
+      const status = el('matchEqStatus');
+      const btn = $button('btnOneClickMatch');
+      const amountPct = Number($input('matchAmount')?.value || (_lastDiag ? Math.round(_lastDiag.suggested_match_amount * 100) : 55));
+      try {
+        if (btn) { btn.disabled = true; btn.dataset.origLabel = btn.textContent || ''; btn.textContent = '⏳ Acercando…'; }
+        if (status) status.textContent = `⏳ Aplicando match EQ al ${amountPct}% (intensidad del diagnostico)…`;
+        const fd = new FormData();
+        fd.append('target_file', tgtFile);
+        fd.append('reference_file', refFile);
+        fd.append('match_amount', (amountPct / 100).toFixed(2));
+        const res = await apiPostDsp('/dsp/match-eq', fd);
+        const blob = await res.blob();
+        const url = _trackObjectUrl(URL.createObjectURL(blob));
+        const player = el('matchEqAudioPlayer') as HTMLAudioElement | null;
+        const dl = el('matchEqDownloadBtn') as HTMLAnchorElement | null;
+        const outArea = el('matchEqOutputArea');
+        if (player) player.src = url;
+        if (dl) dl.href = url;
+        if (outArea) outArea.style.display = 'block';
+        // Resumen de cambios: bandas EQ aplicadas (header X-Reference-Match).
+        let appliedBands: Array<{ freq?: number; gain_db?: number }> = [];
+        const rawHeader = readDspMetrics(res).refMatch;
+        if (rawHeader) {
+          try {
+            const parsed: unknown = JSON.parse(rawHeader);
+            if (Array.isArray(parsed)) appliedBands = parsed as Array<{ freq?: number; gain_db?: number }>;
+          } catch { /* header no-JSON: se ignora, no rompe */ }
+        }
+        const vizInst = _proInstances.get('reference-match');
+        if (vizInst && typeof vizInst.update === 'function' && appliedBands.length) {
+          vizInst.update({ applied_eq_bands: appliedBands });
+        }
+        const metrics = readDspMetrics(res);
+        const metricsLine = formatDspMetrics(metrics);
+        const topChanges = appliedBands
+          .filter((b) => Math.abs(Number(b.gain_db) || 0) >= 0.5)
+          .slice(0, 3)
+          .map((b) => {
+            const f = Number(b.freq) || 0;
+            const g = Number(b.gain_db) || 0;
+            const fq = f >= 1000 ? `${(f / 1000).toFixed(1)}k` : `${f.toFixed(0)}`;
+            return `${g > 0 ? '+' : ''}${g.toFixed(1)} dB @ ${fq} Hz`;
+          }).join(' · ');
+        if (status) {
+          status.textContent = `✓ Acercado a la referencia (${amountPct}%): ${appliedBands.length} bandas EQ aplicadas`
+            + (topChanges ? ` — ${topChanges}` : '')
+            + (metricsLine ? ` · ${metricsLine}` : '');
+        }
+        showToast(`Match aplicado: tu track se acerco al balance de la referencia (${amountPct}%).`, 'success', 3500);
+      } catch (err) {
+        if (status) status.textContent = `❌ Error: ${(err as Error).message}`;
+        LG?.errors?.safeToast?.('Reference Match', err);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = btn.dataset.origLabel || '🎯 Acercarme a la referencia';
+          delete btn.dataset.origLabel;
+        }
+      }
+    });
+
+    // Estado vacio inicial del diagnostico (sin referencia todavia).
+    renderDiagEmptyState();
 
     setupProFeatures('reference-match');
   }
@@ -3324,14 +3495,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     // Revoke previous object URL de una llamada anterior a setupABCompare para
     // evitar leaks al regenerar la comparación A/B sobre el mismo bloque.
     if (abArea && abArea._origUrl) {
-      try { URL.revokeObjectURL(abArea._origUrl); } catch (_) {}
+      try { URL.revokeObjectURL(abArea._origUrl); } catch (_) { /* ignore — teardown/best-effort */ }
       abArea._origUrl = null;
     }
 
     let origUrl: string | null = null;
     try {
       if (originalFile instanceof Blob) origUrl = _trackObjectUrl(URL.createObjectURL(originalFile));
-    } catch (_) {}
+    } catch (_) { /* ignore — teardown/best-effort */ }
 
     const setActive = (slot: 'orig' | 'proc') => {
       if (slot === 'orig') {
@@ -3357,14 +3528,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
             if (Number.isFinite(savedTime) && savedTime > 0 && savedTime < (player.duration || Infinity)) {
               player.currentTime = savedTime;
             }
-          } catch (_) {}
+          } catch (_) { /* ignore — teardown/best-effort */ }
           if (wasPlaying) {
             const p = player.play();
             if (p && typeof p.catch === 'function') p.catch(() => {});
           }
         };
         player.addEventListener('loadedmetadata', onReady);
-      } catch (_) {}
+      } catch (_) { /* ignore — teardown/best-effort */ }
       setActive(slot);
     };
 
@@ -3373,7 +3544,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       try {
         player.src = processedUrl;
         player.load();
-      } catch (_) {}
+      } catch (_) { /* ignore — teardown/best-effort */ }
       setActive('proc');
     }
 
@@ -3414,8 +3585,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         btn = document.createElement('button');
         btn.id = 'btnOpenPremiumSuite';
         btn.type = 'button';
-        btn.className = 'header-btn';
-        btn.style.cssText = 'width: auto; padding: 0 10px; font-weight: 800; font-size: 10px; color: var(--ui-accent, #52f2bd); display: flex; align-items: center; gap: 5px; cursor: pointer;';
+        btn.className = 'header-btn header-btn--premium-fallback';
         btn.innerHTML = '<svg class="header-btn-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5L2 6l6 7.5 6-7.5-2-3.5H4z"/><path d="M2 6h12"/><path d="M5.5 2.5L7 6l1 7.5 1-7.5 1.5-3.5"/></svg><span>SUITE PRO</span>';
         btn.title = 'Suite de Funciones Premium (23 herramientas avanzadas)';
         headerRight.prepend(btn);

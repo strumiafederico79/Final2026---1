@@ -171,7 +171,6 @@ function renderFFT(series: FftSeriesInput[]): void {
   analysisTarget().appendChild(wrap);
   drawFFTOnCanvas(wrap.querySelector("canvas") as HTMLCanvasElement, series);
 }
-
 // Contenedor de los resultados de ANÁLISIS (post-mastering, comparación
 // antes/después, metering, FFT…).
 // BUGFIX ("el análisis del post mastering con referencia sale roto"): las 5
@@ -190,7 +189,6 @@ function analysisTarget(): HTMLElement {
   }
   return getActiveWorkspaceOrBody();
 }
-
 function metricsHtml(a: Record<string, unknown>, b: Record<string, unknown> | null): string {
   // Los valores vienen de JSON del backend: coerción numérica explícita
   // antes de interpolar en innerHTML (defensa 3.3). No-finito ⇒ '—'.
@@ -453,13 +451,13 @@ function _abCurrentPosition(): number {
 function _abStop(): void {
   const wasPlaying = _abPlaying;
   if (_abNode) {
-    try { _abNode.stop(); } catch(e) {}
+    try { _abNode.stop(); } catch (e) { /* ignore — teardown */ }
     _abNode.disconnect();
     _abNode = null;
   }
   _abPlaying = false;
   if (wasPlaying) {
-    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) {}
+    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) { /* ignore — teardown/best-effort */ }
   }
 }
 
@@ -480,12 +478,12 @@ function _abPlay(buf: AudioBuffer, offset: number): void {
   _abNode.start(0, _abOffset);
   _abStartTime = ctx.currentTime;
   _abPlaying = true;
-  try { window.dispatchEvent(new CustomEvent('lgmdm:playback-started', { detail: { source: 'ab-player' } })); } catch (_) {}
+  try { window.dispatchEvent(new CustomEvent('lgmdm:playback-started', { detail: { source: 'ab-player' } })); } catch (_) { /* ignore — teardown/best-effort */ }
   _abNode.onended = () => {
     _abPlaying = false;
     _abOffset = 0;
-    if (_abNode) { try { _abNode.disconnect(); } catch (_) {} _abNode = null; }
-    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) {}
+    if (_abNode) { try { _abNode.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ } _abNode = null; }
+    try { window.dispatchEvent(new CustomEvent('lgmdm:playback-stopped', { detail: { source: 'ab-player' } })); } catch (_) { /* ignore — teardown/best-effort */ }
     _updateABUI();
   };
 }
@@ -860,8 +858,8 @@ function teardownAB() {
   _abMatch = null;
   _abMatchEnabled = true;
   if (_abUiTimer) { clearInterval(_abUiTimer); _abUiTimer = null; }
-  if (_abGain) { try { _abGain.disconnect(); } catch (_) {} _abGain = null; }
-  if (_abNode) { try { _abNode.stop(); _abNode.disconnect(); } catch (_) {} _abNode = null; }
+  if (_abGain) { try { _abGain.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ } _abGain = null; }
+  if (_abNode) { try { _abNode.stop(); _abNode.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ } _abNode = null; }
 }
 const abApi2 = (LGMDM.ab ??= {});
 abApi2.teardown = teardownAB;

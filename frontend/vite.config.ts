@@ -97,6 +97,11 @@ export default defineConfig(({ command }) => ({
         },
       };
     })(),
+    // Sin almacenamiento en caché del navegador: cada carga trae el código
+    // actual de disco, nunca una versión guardada (post-style/base changes).
+    headers: {
+      'Cache-Control': 'no-store',
+    },
   },
   resolve: {
     alias: {

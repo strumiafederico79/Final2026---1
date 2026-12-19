@@ -183,6 +183,37 @@ export function fitCanvas(
   return { width: bw, height: bh, changed };
 }
 
+/**
+ * Medidor por frame compartido: `prime()` lee todos los rects ANTES de que
+ * el frame escriba DOM/canvas; `measure()` reutiliza esas lecturas durante
+ * el frame y mide en vivo fuera de uno. Evita reflows por read→write→read.
+ */
+export interface FrameMeasurer {
+  prime(entries: ReadonlyArray<readonly [id: string, canvas: HTMLCanvasElement]>): void;
+  measure(canvas: HTMLCanvasElement, id: string): { width: number; height: number };
+  end(): void;
+}
+export function createFrameMeasurer(): FrameMeasurer {
+  let cache: Map<string, { width: number; height: number }> | null = null;
+  return {
+    prime(entries) {
+      cache = new Map();
+      for (const [id, canvas] of entries) {
+        const r = canvas.getBoundingClientRect();
+        cache.set(id, { width: r.width, height: r.height });
+      }
+    },
+    measure(canvas, id) {
+      const hit = cache?.get(id);
+      if (hit) return hit;
+      const r = canvas.getBoundingClientRect();
+      return { width: r.width, height: r.height };
+    },
+    end() {
+      cache = null;
+    },
+  };
+}
 // ── Canvas resize (DPR-aware ResizeObserver) ──────────────────
 
 /**

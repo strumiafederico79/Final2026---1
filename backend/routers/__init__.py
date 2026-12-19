@@ -12,6 +12,8 @@ from .jobs import create_jobs_router
 from .library import create_library_router
 from .projects import create_projects_router
 from .reference_library import create_reference_library_router
+from .remaster import create_remaster_router
+from .voice import create_voice_router
 
 __all__ = [
     "create_ai_router",
@@ -25,6 +27,8 @@ __all__ = [
     "create_library_router",
     "create_projects_router",
     "create_reference_library_router",
+    "create_remaster_router",
+    "create_voice_router",
     "create_audio_router",
     # FIX ruff F401: agregar los 6 routers que faltaban en __all__.
     "create_advanced_dsp_router",

@@ -1,5 +1,6 @@
 // UI core — bindOnce, escapeHtml, showToast, playback arbiter
 
+import { playSound } from './sound';
 import { getJSON, setJSON } from './storage';
 import { lgmdm } from './lgmdm';
 
@@ -128,6 +129,10 @@ export function showStatus(
 ): void {
   const text = message == null ? '' : String(message);
   const safeType = (type === 'warn' ? 'warning' : type) as StatusType;
+  if (safeType === 'error') playSound('error-soft-thud');
+  else if (safeType === 'done') playSound('loading-complete-chord');
+  // audit 2026-12 (soundweaver): 'critical' = timeout/give-up de job (el más raro).
+  else if (safeType === 'critical') playSound('error-sharp-alert');
 
   const targeted = typeof target === 'string' ? document.getElementById(target) : target;
   if (targeted) {
@@ -225,6 +230,11 @@ export interface ToastOptions {
 }
 
 export function showToast(message: unknown, type: ToastOptions['type'] = 'info', duration = 4000): HTMLDivElement {
+  // audit 2026-12 (soundweaver): SFX por tipo en el toast real de la app.
+  if (type === 'success') playSound('success-subtle-ping');
+  else if (type === 'error') playSound('error-soft-thud');
+  else if (type === 'warning') playSound('warning-buzz');
+
   const container = ensureToastContainer();
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;

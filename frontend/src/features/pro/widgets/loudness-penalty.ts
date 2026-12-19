@@ -4,7 +4,6 @@ import { lgmdm } from '../../../core/lgmdm';
 
 import { apiUrl, buildFormAuthHeaders as buildAuthHeaders, type ApiError } from '../../../core/api';
 import { getPrefersReducedMotion, fitCanvas, setupCanvasResize } from '../../../core/utils';
-
 // ── Theme palette (themeColors() global with CSS-var fallback) ──
 interface ThemePalette {
   good: string;
@@ -15,7 +14,6 @@ interface ThemePalette {
   muted: string;
   bg: string;
 }
-
 function readPalette(): ThemePalette | null {
   const tc = lgmdm().themeColors?.();
   if (tc) return tc;
@@ -32,7 +30,7 @@ function readPalette(): ThemePalette | null {
   };
 }
 
-const PALETTE = readPalette();
+const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (el fallback local era muerto)
 const COLOR_GOOD = (PALETTE && PALETTE.good) || '#35f2a3';
 const COLOR_WARN = (PALETTE && PALETTE.warn) || '#ffd84d';
 const COLOR_BAD = (PALETTE && PALETTE.danger) || '#ff5f72';
@@ -66,9 +64,6 @@ export interface LoudnessPenaltyState {
 export type LoudnessPenaltyInitOptions = Partial<LoudnessPenaltyState>;
 
 // ── Rack typing (minimal slice) ───────────────────────────────
-
-
-
 
 // ── Widget ────────────────────────────────────────────────────
 /**

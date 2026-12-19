@@ -1,3 +1,4 @@
+import { lgmdm } from '../../core/lgmdm';
 // upgrades.ts — pro upgrades (mini-metrics + undo patches)
 //
 // FIX P5: renderMini eliminado. Su destino #proMiniMetrics no existe en el

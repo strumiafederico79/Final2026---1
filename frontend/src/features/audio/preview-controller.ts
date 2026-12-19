@@ -7,6 +7,7 @@ import { lg } from '../../core/lgmdm';
 // dashboard espera 6 — upper_mid + presence → highmid).
 
 import { config } from '../../core/config';
+import { ensureCadenaFragment } from '../workspace/cadena-fragment';
 
 const DEBOUNCE_MS = 1500;
 const DEFAULT_PREVIEW_DURATION_SEC = 25;
@@ -423,6 +424,7 @@ async function start(): Promise<boolean> {
 
   const sourceReady = await createOriginalSnapshot();
   if (!sourceReady || !previewSourceId) return false;
+  await ensureCadenaFragment().catch(() => {});
 
   clearPreviewAudio();
 

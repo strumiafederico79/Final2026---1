@@ -7,7 +7,6 @@ import { cachedEl, invalidateCachedEl } from '../../core/dom';
 import { wsAuthUrl } from '../../core/api';
 import { defaultStemParams, type StemParams } from './mixer-model';
 import { formatDbValue, formatLinearThresholdToDb, genUUID } from '../../core/utils';
-
 const getGenUUID = genUUID;
 
 export interface StemEntry {
@@ -699,7 +698,7 @@ export const mixerEngine = Object.freeze({
   dbToLin,
   formatDbValue,
   formatLinearThresholdToDb,
-  getGenUUID,
+  getGenUUID: genUUID,
   // Allow external code to register stems (used by future UI module).
   addStem(name: string, entry: StemEntry): void {
     mixerState.stems[name] = entry;

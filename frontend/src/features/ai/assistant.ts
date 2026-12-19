@@ -207,6 +207,7 @@ function aiAppendSuggestionCard(suggestedParams: Record<string, unknown>, summar
     applyBtn.disabled = true;
     cancelBtn.disabled = true;
     card.classList.add('applied');
+    playSound('notification-gentle-bell');
   });
   actions.appendChild(applyBtn);
   card.appendChild(actions);
@@ -271,6 +272,8 @@ function aiRenderSuggestions(): void {
 }
 
 async function aiCheckStatus(): Promise<void> {
+  const api = lgApi();
+  if (!api) return;
   try {
     const api = lgApi();
     const res = await api.client.get(`${api.apiBase()}/ai/status`);
@@ -300,6 +303,8 @@ async function aiCheckStatus(): Promise<void> {
 }
 
 async function aiSendMessage(): Promise<void> {
+  const api = lgApi();
+  if (!api) return;
   const input = aiRequired('aiInput', '11-ai-assistant-ux:send') as HTMLTextAreaElement;
   const send = aiRequired('aiSend', '11-ai-assistant-ux:send') as HTMLButtonElement;
   const suggestions = aiRequired('aiSuggestions', '11-ai-assistant-ux:send');
@@ -339,6 +344,9 @@ async function aiSendMessage(): Promise<void> {
     }
     const data = await res.json() as { reply: string; suggested_params?: Record<string, unknown>; suggestion_summary?: string; suggestion_explanation?: string; source?: string };
     aiAppendMessage('assistant', data.reply);
+    if (data.source === 'fallback') {
+      aiAppendNote('Sugerencia local (heurística) — la IA no respondió; verificá GEMINI_API_KEY/modelo en el backend.');
+    }
     if (data.suggested_params && Object.keys(data.suggested_params).length) {
       aiAppendSuggestionCard(data.suggested_params, data.suggestion_summary, data.suggestion_explanation, data.source);
     }

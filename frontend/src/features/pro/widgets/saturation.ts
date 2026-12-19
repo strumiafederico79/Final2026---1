@@ -3,7 +3,6 @@ import { lgmdm } from '../../../core/lgmdm';
 // saturation.ts — pro widget
 
 import { xFromFreq, yFromDb, logFreq, getPrefersReducedMotion, fitCanvas, setupCanvasResize } from '../../../core/utils';
-
 // ── Theme palette (themeColors() global with CSS-var fallback) ──
 interface ThemePalette {
   good: string;
@@ -14,7 +13,6 @@ interface ThemePalette {
   muted: string;
   bg: string;
 }
-
 function readPalette(): ThemePalette | null {
   const tc = lgmdm().themeColors?.();
   if (tc) return tc;
@@ -31,7 +29,7 @@ function readPalette(): ThemePalette | null {
   };
 }
 
-const PALETTE = readPalette();
+const PALETTE = lgmdm().themeColors?.();  // audit 2026-12: paleta canónica del core (el fallback local era muerto)
 const COLOR_BG = (PALETTE && PALETTE.bg) || '#0d1020';
 const COLOR_GRID = 'rgba(147,164,255,0.10)';
 const COLOR_AXIS = 'rgba(147,164,255,0.35)';
