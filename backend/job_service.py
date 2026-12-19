@@ -177,6 +177,25 @@ class JobService:
     def get_all(self) -> dict:
         return copy.deepcopy({job_id: dict(job) for job_id, job in self._store.items()})
 
+    # PERF (auditoría real-time 2026-12, hallazgo 8): get_all() deepcopy-eara
+    # TODOS los jobs (con result completo: análisis + chain_meters con curvas
+    # GR) solo para que get_system_stats contara status y leyera started_at/
+    # filename/params._input_duration_sec. Esta proyección ligera da justo lo
+    # que esa función consume — sin las cargas — para el tick del
+    # /ws/dashboard (1 s) y el GET /dashboard. Los endpoints que necesitan el
+    # job completo (/jobs) siguen usando get_all().
+    _LITE_JOB_KEYS = ("status", "stage", "progress", "filename", "started_at", "_avg_proc_ratio")
+
+    @_locked
+    def get_all_lite(self) -> dict:
+        return {
+            job_id: {
+                **{k: job.get(k) for k in self._LITE_JOB_KEYS},
+                "params": {"_input_duration_sec": (job.get("params") or {}).get("_input_duration_sec")},
+            }
+            for job_id, job in self._store.items()
+        }
+
     @_locked
     def update_job(self, job_id: str, **updates: Any) -> dict:
         job = self._store.setdefault(job_id, {})

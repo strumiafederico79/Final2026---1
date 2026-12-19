@@ -13,22 +13,21 @@ Optimizaciones de CPU:
 """
 import numpy as np  # type: ignore
 
+# PERF (auditoría 2026-12): measure_lufs_integrated/stereo_correlation ya no
+# se importan acá — el loop los re-medía duplicando lo que apply_mastering_
+# chain ya devuelve en chain_meters["post_limiter"] (ver hallazgo 7).
 try:
     from .mastering import (
         apply_mastering_chain,
-        measure_lufs_integrated,
         mono_compatibility_db,
         recommend_dynamic_eq,
-        stereo_correlation,
         true_peak_dbfs,
     )
 except ImportError:  # pragma: no cover - fallback for direct script execution
     from mastering import (
         apply_mastering_chain,
-        measure_lufs_integrated,
         mono_compatibility_db,
         recommend_dynamic_eq,
-        stereo_correlation,
         true_peak_dbfs,
     )
 
@@ -178,18 +177,29 @@ def iter_mastering_chunks(audio: np.ndarray, sr: int,
         peak_db = float(20.0 * np.log10(peak + 1e-9))
         rms_db  = float(20.0 * np.log10(rms  + 1e-9))
 
-        # LUFS — costoso, solo cada N chunks
+        # LUFS — costoso, solo cada N chunks.
+        # PERF (auditoría real-time 2026-12, hallazgo 7): la cadena YA mide
+        # post_limiter.lufs en cada apply_mastering_chain (measure_lufs_
+        # integrated sobre el bloque procesado completo); antes este loop
+        # re-medía el MISMO bloque con otra K-weighting cada 4 chunks. Ahora
+        # se reusa el valor de la cadena (difiere solo en los 50 ms de
+        # contexto de overlap que la cadena incluye — irrelevante a 4 s/chunk).
         if i % _LUFS_EVERY_N_CHUNKS == 0:
             try:
-                v = measure_lufs_integrated(out_block, sr)
-                _last_lufs = v if np.isfinite(v) else rms_db - 0.691
+                v = chain_meters.get("post_limiter", {}).get("lufs")
+                if v is None or not np.isfinite(float(v)):
+                    v = rms_db - 0.691
+                _last_lufs = float(v)
             except Exception:
                 _last_lufs = rms_db - 0.691
         lufs_chunk = _last_lufs
 
-        # Correlación estéreo — liviana, cada chunk
+        # Correlación estéreo — la cadena ya la calcula en cada chunk
+        # (post_limiter.stereo_correlation); se reusa en vez de re-medir.
         try:
-            _last_corr = stereo_correlation(out_block)
+            _c = chain_meters.get("post_limiter", {}).get("stereo_correlation")
+            if _c is not None:
+                _last_corr = float(_c)
         except Exception:
             pass
         corr = _last_corr

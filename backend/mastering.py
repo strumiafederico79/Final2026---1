@@ -308,6 +308,18 @@ try:
 except ImportError:
     HAS_NUMBA = False
 
+# Kill-switch REAL (auditoría real-time 2026-12, hallazgo 1): LGMDM_DISABLE_NUMBA
+# antes era una env var MUERTA — preview_service la seteaba en el child pero
+# nadie la leía, y con NUMBA_DISABLE_JIT=1 los @nb.jit caían al modo interpretado
+# (el path lento). Ahora ambas envs (heredadas del env del proceso padre) fuerzan
+# HAS_NUMBA=False → los codepaths usan los fallbacks explícitos. Solo se necesita
+# si un deployment concreto volviera a crashear en los kernels numba.
+if HAS_NUMBA and (
+    os.environ.get("NUMBA_DISABLE_JIT") == "1"
+    or os.environ.get("LGMDM_DISABLE_NUMBA") == "1"
+):
+    HAS_NUMBA = False
+
 # ─── Torch (opcional, solo para compute_reference_eq_curve_ddsp) ──────────────
 # FIX (segfault -11 en preview render, ver dmesg): antes se hacía
 # `import torch` acá arriba, a nivel de módulo — es decir, en TODOS los
@@ -1941,16 +1953,26 @@ def detect_sibilance(audio: np.ndarray, sr: int,
 
     band = _bandpass_filter(mono, sr, low_hz, high_hz)
     hop = max(1, int(sr * block_s))
-    n_blocks = max(1, len(mono) // hop)
-    band_env_db, full_env_db = [], []
-    for i in range(n_blocks):
-        seg_b = band[i * hop:(i + 1) * hop]
-        seg_f = mono[i * hop:(i + 1) * hop]
-        if len(seg_b) == 0:
-            continue
-        band_env_db.append(20.0 * np.log10(np.sqrt(np.mean(seg_b ** 2)) + 1e-9))
-        full_env_db.append(20.0 * np.log10(np.sqrt(np.mean(seg_f ** 2)) + 1e-9))
-    if not band_env_db:
+    # PERF (auditoría real-time 2026-12, hallazgo 9): antes, loop Python por
+    # bloque de 50 ms (~3.600 iteraciones en un track de 3 min) con alloc por
+    # iteración. Ahora: un reshape a (n_blocks, hop) + 2 np.mean vectorizados.
+    _n = min(len(mono), len(band))
+    _full = (_n // hop) * hop
+    if _full:
+        band_blk = band[:_full].reshape(-1, hop)
+        full_blk = mono[:_full].reshape(-1, hop)
+    else:
+        # Caso extremo (audio más corto que un bloque): un solo bloque parcial,
+        # igual que el loop original con n_blocks=max(1, ...).
+        band_blk = band[:_n].reshape(1, -1) if _n else band[:0].reshape(0, 0)
+        full_blk = mono[:_n].reshape(1, -1) if _n else mono[:0].reshape(0, 0)
+    band_env_db = 20.0 * np.log10(
+        np.sqrt(np.mean(np.asarray(band_blk, dtype=np.float64) ** 2, axis=1)) + 1e-9
+    )
+    full_env_db = 20.0 * np.log10(
+        np.sqrt(np.mean(np.asarray(full_blk, dtype=np.float64) ** 2, axis=1)) + 1e-9
+    )
+    if band_env_db.size == 0:
         return {
             "sibilance_ratio": 0.0,
             "is_sibilant": False,
@@ -4521,26 +4543,83 @@ def apply_mastering_chain(
 
     # Timeline por bloques (~33ms) para los medidores en vivo del front
     # (timeline-meters.ts consume chain_meters.meters_timeline).
+    # PERF (auditoría real-time 2026-12, hallazgo 5): antes, loop Python de
+    # ~5.400 iteraciones por track de 3 min, con np.asarray/np.corrcoef
+    # (malloc de cov 2x2) por bloque. Ahora: reshape a (n_blocks, [ch, hop])
+    # y 4-5 operaciones numpy vectorizadas. Cap de 2000 puntos con
+    # subsampleo uniforme: el FE indexa la timeline con
+    # `floor(t*1000 / hop_ms)`, así que se escala `hop_ms` por el mismo
+    # factor y el muestreo en el front no cambia (la UI no necesita 30
+    # pts/s, y ~150-200 KB de JSON por track dejaban de inflar chain_meters
+    # en el job store y en cada get_job/tick de dashboard).
     _hop = max(1, int(round(sr * 0.033)))
     _n_samples = int(audio.shape[-1]) if audio.ndim > 1 else int(audio.shape[0])
-    _timeline = []
-    for _start in range(0, _n_samples, _hop):
-        _block = audio[..., _start:_start + _hop]
-        _peak = float(np.max(np.abs(_block))) if _block.size else 0.0
-        _ms = float(np.mean(np.square(np.asarray(_block, dtype=np.float64)))) if _block.size else 0.0
-        _corr = 0.0
-        if _block.ndim > 1 and _block.shape[0] >= 2:
-            _l, _r = _block[0].astype(np.float64), _block[1].astype(np.float64)
-            _sl, _sr_ = float(np.std(_l)), float(np.std(_r))
-            if _sl > 1e-12 and _sr_ > 1e-12:
-                _corr = float(np.corrcoef(_l, _r)[0, 1])
-        _timeline.append({
-            "peak_db": round(float(20.0 * np.log10(_peak + 1e-9)), 1),
-            "rms_db": round(float(10.0 * np.log10(_ms + 1e-12)), 1),
-            "lufs": round(float(-0.691 + 10.0 * np.log10(_ms * max(1, _block.shape[0] if _block.ndim > 1 else 1) + 1e-12)), 1) if _ms > 0 else -70.0,
-            "stereo_corr": round(_corr, 3),
-        })
-    meters_timeline = {"timeline": _timeline, "hop_ms": 33, "n_blocks": len(_timeline)}
+    _a64 = audio.astype(np.float64) if audio.dtype != np.float64 else audio
+    _ch = int(_a64.shape[0]) if _a64.ndim > 1 else 1
+    _a = _a64 if _a64.ndim == 2 else _a64.reshape(1, -1)
+    _n_full = (_n_samples // _hop) * _hop
+    _blocks = _a[:, :_n_full].reshape(_ch, -1, _hop).transpose(1, 0, 2)  # (nb, ch, hop)
+    _hop_ms = 33
+    _t_peaks = np.empty(0, dtype=np.float64)
+    _t_ms = np.empty(0, dtype=np.float64)
+    _t_corr = np.empty(0, dtype=np.float64)
+    if _blocks.shape[0]:
+        _peak = np.max(np.abs(_blocks), axis=(1, 2))
+        _ms = np.mean(_blocks ** 2, axis=(1, 2))
+        _corr = np.zeros(_blocks.shape[0], dtype=np.float64)
+        if _ch >= 2:
+            _l = _blocks[:, 0, :]
+            _r = _blocks[:, 1, :]
+            _sl = _l.std(axis=1)
+            _sr_ = _r.std(axis=1)
+            _ok = (_sl > 1e-12) & (_sr_ > 1e-12)
+            if np.any(_ok):
+                _cov = ((_l[_ok] - _l[_ok].mean(axis=1, keepdims=True))
+                        * (_r[_ok] - _r[_ok].mean(axis=1, keepdims=True))).mean(axis=1)
+                _corr[_ok] = _cov / (_sl[_ok] * _sr_[_ok])
+        _t_peaks = _peak
+        _t_ms = _ms
+        _t_corr = _corr
+    if _n_full < _n_samples:
+        # Bloque final parcial (el loop original lo incluía, sin padding):
+        # es un solo bloque → operaciones escalar, barato.
+        _tail = _a[:, _n_full:]
+        _t_peak = float(np.max(np.abs(_tail)))
+        _t_ms_v = float(np.mean(_tail ** 2))
+        _t_c = 0.0
+        if _ch >= 2:
+            _l1, _r1 = _tail[0], _tail[1]
+            _sl1, _sr1 = float(_l1.std()), float(_r1.std())
+            if _sl1 > 1e-12 and _sr1 > 1e-12:
+                _t_c = float(np.corrcoef(_l1, _r1)[0, 1])
+        _t_peaks = np.concatenate([_t_peaks, [_t_peak]])
+        _t_ms = np.concatenate([_t_ms, [_t_ms_v]])
+        _t_corr = np.concatenate([_t_corr, [_t_c]])
+    if _t_peaks.size:
+        _t_lufs = np.where(_t_ms > 0,
+                           -0.691 + 10.0 * np.log10(_t_ms * max(1, _ch) + 1e-12),
+                           -70.0)
+        # Cap de puntos: subsampleo uniforme + hop_ms escalado (el FE
+        # indexa con floor(t*1000/hop_ms), así que la métrica no cambia).
+        if _t_peaks.size > 2000:
+            _step = int(np.ceil(_t_peaks.size / 2000))
+            _t_peaks = _t_peaks[::_step]
+            _t_ms = _t_ms[::_step]
+            _t_lufs = _t_lufs[::_step]
+            _t_corr = _t_corr[::_step]
+            _hop_ms = 33 * _step
+        _timeline_list = [
+            {
+                "peak_db": round(float(20.0 * np.log10(_t_peaks[_i] + 1e-9)), 1),
+                "rms_db": round(float(10.0 * np.log10(_t_ms[_i] + 1e-12)), 1),
+                "lufs": round(float(_t_lufs[_i]), 1),
+                "stereo_corr": round(float(_t_corr[_i]), 3),
+            }
+            for _i in range(_t_peaks.size)
+        ]
+    else:
+        _timeline_list = []
+    meters_timeline = {"timeline": _timeline_list, "hop_ms": _hop_ms, "n_blocks": len(_timeline_list)}
 
     chain_meters = {
         "config": {"oversample": ovs, "oversample_mode": str(oversample_mode), "comp_stereo_link": bool(comp_stereo_link), "comp_bypass": bool(comp_bypass), "stereo_bypass": bool(stereo_bypass), "limiter_bypass": bool(limiter_bypass)},
@@ -4579,7 +4658,7 @@ def run_lufs_safety_check(audio_base: np.ndarray, sr: int, chain_kwargs: dict,
                            target_lufs: float,
                            initial_audio: Optional[np.ndarray] = None,
                            initial_chain_meters: Optional[dict] = None,
-                           max_iters: int = 4, tolerance_db: float = 0.3,
+                           max_iters: int = 2, tolerance_db: float = 0.3,
                            progress_cb=None, progress_start: int = 80,
                            progress_step: int = 3,
                            adaptive_loudness_weighting: bool = False,
@@ -4610,6 +4689,19 @@ def run_lufs_safety_check(audio_base: np.ndarray, sr: int, chain_kwargs: dict,
     mismo como techo (no debería sonar MÁS fuerte del número pedido).
 
     Devuelve (audio, chain_meters, notes, final_input_gain_db).
+
+    PERF (auditoría real-time 2026-12, hallazgo 4): cada reintento RE-CORRE
+    LA CADENA COMPLETA de 16 etapas (solo cambia input_gain_db), así que
+    antes (max_iters=4) un master con normalización LUFS podía costar hasta
+    5× el render. La corrección aplica el delta COMPLETO
+    (``current_input_gain + delta``, no una fracción amortiguada), así que
+    en cadenas casi lineales converge en 1 reintento; max_iters=2 cubre el
+    caso de material fuertemente comprimido (donde 1 dB de input rinde <1 dB
+    de LUFS) y acota el peor caso a 3 renders en vez de 5. El re-render
+    completo se mantiene — no se puede escalar la salida, porque los
+    compresores/saturación no son lineales (la "derivación analítica" solo
+    sería exacta para el tail post-limiter, y su error acumulado sobre toda
+    la cadena no compensa el refactor de dividir la cadena en dos).
     """
     if initial_audio is None or initial_chain_meters is None:
         initial_audio, initial_chain_meters = apply_mastering_chain(
@@ -4674,7 +4766,7 @@ def run_lufs_safety_check(audio_base: np.ndarray, sr: int, chain_kwargs: dict,
 
 
 def compute_lufs_corrected_gain(audio: np.ndarray, sr: int, chain_kwargs: dict,
-                                 target_lufs: float, max_iters: int = 4,
+                                 target_lufs: float, max_iters: int = 2,
                                  tolerance_db: float = 0.3) -> tuple:
     """Versión liviana para streaming/preview en vivo: corre el mismo
     safety-check de forma batch UNA vez sobre el audio ya recortado al
@@ -5858,36 +5950,46 @@ def iterative_eq_matching(audio: np.ndarray, sr: int,
 
     result = audio.copy()
 
-    for i, blend in enumerate(blend_schedule):
-        # Medir el residuo espectral actual vs referencia
-        src_bands = spectral_energy_at_bands(result, sr, band_edges)
-        ref_bands = spectral_energy_at_bands(ref_audio, ref_sr, band_edges)
+    # PERF (auditoría real-time 2026-12, hallazgo 10): la REFERENCIA no cambia
+    # entre pasadas — su medición de bandas (Welch 8192 sobre el track de
+    # referencia completo) se repetía en CADA pasada. La hoisteo acá, una
+    # sola vez. En el caso ms-estéreo había además trabajo muerto por
+    # pasada: la rama M/S (compute_ms_eq_curves) mide sus bandas Mid/Side
+    # internas, así que la `curve` de cabecera de loop (y las
+    # src_bands_multires/ref_bands_multires que se le pasaban, que esa
+    # función ni siquiera lee) se tiraban. Esa rama ahora no mide nada extra.
+    _is_ddsp = str(eq_fit_method).lower() == "ddsp"
+    _is_ms_stereo = bool(ms_mode) and result.ndim == 2 and result.shape[0] == 2
+    # result.ndim/shape no cambian en el loop (los FIR preservan la forma),
+    # así que _is_ms_stereo es invariante de loop.
+    ref_bands = None if _is_ms_stereo else spectral_energy_at_bands(ref_audio, ref_sr, band_edges)
+    ref_mr = spectral_energy_at_bands_multires(ref_audio, ref_sr, band_edges) if _is_ddsp else None
 
-        if str(eq_fit_method).lower() == "ddsp":
-            src_mr = spectral_energy_at_bands_multires(result, sr, band_edges)
-            ref_mr = spectral_energy_at_bands_multires(ref_audio, ref_sr, band_edges)
-            curve = compute_reference_eq_curve_ddsp(src_mr, ref_mr, centers,
-                                                     max_boost_db=max_boost_db,
-                                                     max_cut_db=max_cut_db,
-                                                     smooth_window=smooth_window)
-        else:
-            curve = compute_reference_eq_curve(src_bands, ref_bands, centers,
-                                               max_boost_db=max_boost_db,
-                                               max_cut_db=max_cut_db,
-                                               blend=blend, smooth_window=smooth_window)
+    for i, blend in enumerate(blend_schedule):
+        curve = None
+        if not _is_ms_stereo:
+            # Medir el residuo espectral actual (src sí cambia por pasada)
+            # vs la referencia ya medida arriba.
+            src_bands = spectral_energy_at_bands(result, sr, band_edges)
+            src_mr = spectral_energy_at_bands_multires(result, sr, band_edges) if _is_ddsp else None
+            if _is_ddsp:
+                curve = compute_reference_eq_curve_ddsp(src_mr, ref_mr, centers,
+                                                         max_boost_db=max_boost_db,
+                                                         max_cut_db=max_cut_db,
+                                                         smooth_window=smooth_window)
+            else:
+                curve = compute_reference_eq_curve(src_bands, ref_bands, centers,
+                                                   max_boost_db=max_boost_db,
+                                                   max_cut_db=max_cut_db,
+                                                   blend=blend, smooth_window=smooth_window)
 
         # Aplicar pasada
-        if ms_mode and result.ndim == 2 and result.shape[0] == 2:
-            src_mr_ms = spectral_energy_at_bands_multires(result, sr, band_edges) \
-                        if eq_fit_method == "ddsp" else None
-            ref_mr_ms = spectral_energy_at_bands_multires(ref_audio, ref_sr, band_edges) \
-                        if eq_fit_method == "ddsp" else None
+        if _is_ms_stereo:
             curve_mid, curve_side = compute_ms_eq_curves(
                 result, sr, ref_audio, ref_sr,
                 band_edges=band_edges, centers=centers,
                 max_boost_db=max_boost_db, max_cut_db=max_cut_db,
                 blend=blend, eq_fit_method=eq_fit_method,
-                src_bands_multires=src_mr_ms, ref_bands_multires=ref_mr_ms,
                 smooth_window=smooth_window,
             )
             result = apply_ms_matching_fir(result, sr, curve_mid, curve_side, eq_q=eq_q)
@@ -5992,13 +6094,19 @@ def match_crest_factor(audio: np.ndarray, sr: int,
         src64 = src.astype(np.float64)
         mono = src64.mean(axis=0) if src64.ndim == 2 else src64
 
-        # Envolvente RMS por frames
+        # Envolvente RMS por frames.
+        # PERF (auditoría real-time 2026-12, hallazgo 9): antes, loop Python
+        # por frame de 10 ms (~18.000 iteraciones) con alloc por iteración;
+        # ahora un reshape a (n_frames, frame) + un mean vectorizado.
         n = len(mono)
-        env = np.zeros(n, dtype=np.float64)
-        for start in range(0, n, frame):
-            end = min(start + frame, n)
-            rms_frame = float(np.sqrt(np.mean(mono[start:end] ** 2)) + 1e-12)
-            env[start:end] = rms_frame
+        _n_full = (n // frame) * frame
+        env = np.empty(n, dtype=np.float64)
+        if _n_full:
+            _frame_rms = np.sqrt(np.mean(mono[:_n_full].reshape(-1, frame) ** 2, axis=1)) + 1e-12
+            # Expandir RMS por frame a por-sample (n_full = n_frames * frame).
+            env[:_n_full] = np.repeat(_frame_rms, frame)
+        if _n_full < n:  # frame final parcial (el loop original lo incluía)
+            env[_n_full:] = float(np.sqrt(np.mean(mono[_n_full:] ** 2)) + 1e-12)
 
         # Ganancia: señal fuerte → comprimir/expandir más; señal débil → casi nada
         # Normalizar env entre 0 y 1 para calcular la ganancia modulada

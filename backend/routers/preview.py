@@ -209,21 +209,27 @@ def create_preview_router(
         reales. Además valida ownership vía ``get_source`` (mismo chequeo que
         ``/meters``): un source_id ajeno devuelve 404 genérico, sin revelar
         si el snapshot existe.
+
+        PERF (auditoría real-time 2026-12, hallazgo 6): el FE pollkea este
+        endpoint durante TODO el render. Antes, la lectura del proxy
+        ``mp.Manager`` (``get_progress``) y las lecturas de disco del meta
+        corrían síncronas EN el event loop de uvicorn — cada poll podía
+        congelar todas las peticiones/WS. Ahora todo el payload se resuelve
+        en threadpool (mismo patrón que ``/meters`` dos líneas más abajo).
+        Bonus: ``get_source`` ya lee y valida el meta JSON, así que la
+        segunda ``read_text`` redundante del handler quedó eliminada.
         """
+        def _load_payload(source_id_: str, owner_id: str) -> tuple[dict, dict]:
+            meta = preview_renderer.get_source(source_id_, owner_id)[1]
+            entry = preview_renderer.get_progress(source_id_)
+            return meta, entry
+
         try:
-            preview_renderer.get_source(source_id, str(current_user["id"]))
+            meta, entry = await run_in_threadpool(
+                _load_payload, source_id, str(current_user["id"])
+            )
         except PreviewSnapshotError:
             raise HTTPException(404, "Preview no encontrada") from None
-        if not _is_valid_source_id(source_id):
-            raise HTTPException(404, "Preview no encontrada")
-        meta_path = preview_renderer.snapshots_dir / f"{source_id}.json"
-        if not meta_path.exists():
-            raise HTTPException(404, "Preview no encontrada")
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raise HTTPException(404, "Preview no encontrada") from None
-        entry = preview_renderer.get_progress(source_id)
         percent = float(entry.get("percent", 0))
         done = bool(entry.get("done", False))
         stage = str(entry.get("stage", ""))

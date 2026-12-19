@@ -4,6 +4,7 @@ import asyncio
 import json
 
 from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 
 
 def create_dashboard_router(*, jobs, get_system_stats, logger, get_current_user, verify_ws_token, extract_ws_token, ws_subprotocol) -> APIRouter:
@@ -14,7 +15,10 @@ def create_dashboard_router(*, jobs, get_system_stats, logger, get_current_user,
     # alcanza acá porque el GET normal sí puede mandar el header Authorization.
     @router.get("/dashboard", tags=["Dashboard"])
     def dashboard(current_user: dict = Depends(get_current_user)):
-        return get_system_stats(jobs.get_all())
+        # PERF (auditoría real-time 2026-12, hallazgo 8): proyección ligera —
+        # get_all() deepcopy-eara el historial completo (curvas GR incluidas)
+        # para contar status. Este handler ya corre en threadpool (def sync).
+        return get_system_stats(jobs.get_all_lite())
 
     @router.websocket("/ws/dashboard")
     async def ws_dashboard(websocket: WebSocket):
@@ -50,7 +54,15 @@ def create_dashboard_router(*, jobs, get_system_stats, logger, get_current_user,
                         _ctrl = {}
                     if isinstance(_ctrl, dict) and _ctrl.get("event") == "ping":
                         await websocket.send_json({"event": "pong"})
-                await websocket.send_json(get_system_stats(jobs.get_all()))
+                # PERF (auditoría real-time 2026-12, hallazgo 8): el tick
+                # corría en el event loop y jobs.get_all() deepcopy-eara TODOS
+                # los jobs (result completo, curvas GR incluidas) cada segundo
+                # — el costo crecía sin tope con el historial. Ahora:
+                # get_all_lite() (solo lo que get_system_stats consume) en
+                # threadpool, igual que el resto de los routers.
+                await websocket.send_json(
+                    await run_in_threadpool(get_system_stats, jobs.get_all_lite())
+                )
                 await asyncio.sleep(1.0)
         except WebSocketDisconnect:
             pass
