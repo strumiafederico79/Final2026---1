@@ -230,6 +230,17 @@ class JobStore(dict):
         self._flush()   # baja frecuencia → flush inmediato
         return value
 
+    def pop_many(self, keys) -> None:
+        """FIX F3: borrado por lote con UN solo flush.
+
+        El podado (JobService.prune_jobs) borra N jobs de golpe; con pop()
+        por clave cada borrado haría un flush completo de jobs.json
+        (O(N) escrituras de un archivo que pesa >1 MB)."""
+        with self._state_lock:
+            for key in keys:
+                super().pop(key, None)
+        self._flush()
+
     def popitem(self):
         with self._state_lock:
             value = super().popitem()

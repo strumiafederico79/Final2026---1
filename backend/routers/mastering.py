@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import os
 import threading
@@ -11,6 +12,11 @@ from typing import List, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
+
+try:
+    from ..responses import SelfCleaningFileResponse
+except ImportError:  # pragma: no cover - direct uvicorn app:app execution
+    from responses import SelfCleaningFileResponse
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +34,94 @@ PITCH_JOB_TTL_SECONDS = 3600  # 1 hora
 # y el runner sin sincronización, y el TTL solo se evaluaba al consultar ESE
 # job_id -> los jobs nunca consultados (y su pitch_out_*.wav) vivían siempre.
 _PITCH_JOBS_LOCK = threading.RLock()
+
+
+# ── FIX F4: persistencia del registry (tmp + os.replace) ────────────────────
+# Antes PITCH_JOBS vivía solo en RAM: cada reinicio lo vaciaba y los
+# pitch_out_*.wav quedaban huérfanos permanentes (26 archivos verificados en
+# uploads/, Dec 11→Dec 19). Ahora el registry persiste junto a uploads/ y
+# `recover_pitch_jobs()` (llamada por la recovery de arranque de app.py) lo
+# recarga y barra vencidos. Elegir persistencia sobre "mover outputs a
+# PROCESSED_DIR" porque: (a) conserva la funcionalidad tras un reinicio
+# (un job pitch en curso sigue siendo descargable si el archivo sigue),
+# (b) no cambia el contrato de paths de /pitch-correct, y (c) el sweep de
+# órfanos de app.py (prefijo pitch_out_ + TTL) ya cubre la limpieza de
+# disco si el archivo muere sin que el registry lo sepa.
+def _pitch_registry_path() -> str:
+    # El registry vive en la carpeta de uploads: primero el env (lo fija
+    # config.py y los tests), luego el global del módulo (si existe) y el
+    # fallback dirname (mismo patrón que _run_pitch_job, donde caen los
+    # pitch_out_*.wav en producción).
+    upload_dir = (
+        os.getenv("UPLOAD_DIR")
+        or globals().get("UPLOAD_DIR")
+        or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "uploads")
+    )
+    os.makedirs(upload_dir, exist_ok=True)
+    return os.path.join(upload_dir, ".pitch_jobs.json")
+
+
+def _save_pitch_registry() -> None:
+    """Escritura atómica (tmp + replace) del registry completo."""
+    with _PITCH_JOBS_LOCK:
+        snapshot = {job_id: dict(job) for job_id, job in PITCH_JOBS.items()}
+    path = _pitch_registry_path()
+    tmp = path + f".{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(snapshot, handle, ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        logger.warning("No se pudo persistir el registry de pitch jobs en %s", path, exc_info=True)
+
+
+def _load_pitch_registry() -> None:
+    """Carga el registry persistido (recovery de arranque, F4).
+
+    Reglas: (a) solo se reviven jobs DENTRO del TTL (un job vencido no tiene
+    sentido: su archivo lo barre el sweep de órfanos de uploads/); (b) un
+    job "done" cuyo archivo ya no existe se descarta (el FE verá 404 y el
+    archivo ya no existe: nada que recuperar)."""
+    path = _pitch_registry_path()
+    if not os.path.exists(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Registry de pitch jobs ilegible en %s (%s); se ignora", path, exc)
+        return
+    if not isinstance(data, dict):
+        return
+    now = time.time()
+    with _PITCH_JOBS_LOCK:
+        for job_id, job in data.items():
+            if not isinstance(job, dict):
+                continue
+            try:
+                created = float(job.get("created", 0) or 0)
+            except (TypeError, ValueError):
+                continue
+            if now - created > PITCH_JOB_TTL_SECONDS:
+                continue  # vencido: no revivir
+            if job.get("status") == "done":
+                out = job.get("path")
+                if not out or not os.path.exists(out):
+                    continue  # resultado ya no está en disco: descartar
+            if job_id not in PITCH_JOBS:
+                PITCH_JOBS[job_id] = job
+
+
+def recover_pitch_jobs() -> None:
+    """FIX F4: recovery idempotente de arranque (la llama _run_startup_recovery
+    de app.py): carga el registry persistido y barre los jobs vencidos
+    (antes el sweep solo corría al llegar UN job pitch nuevo)."""
+    _load_pitch_registry()
+    _sweep_expired_pitch_jobs()
 
 
 def _combine_references_weighted(ref_paths, weights, upload_dir) -> str:
@@ -89,6 +183,8 @@ def _sweep_expired_pitch_jobs() -> None:
                 os.remove(path)
         except OSError:
             pass
+    if expired_paths:
+        _save_pitch_registry()  # FIX F4: persistir la remoción
 
 
 def _update_pitch_job(job_id: str, **updates) -> None:
@@ -96,6 +192,7 @@ def _update_pitch_job(job_id: str, **updates) -> None:
         job = PITCH_JOBS.get(job_id)
         if job is not None:
             job.update(updates)
+            _save_pitch_registry()  # FIX F4: el estado persiste el change
 
 
 # Cache de parámetros válidos de `process_audio`, computada una sola vez.
@@ -901,6 +998,7 @@ def create_router(**dependencies):
                 "mode": mode,
                 "scale": scale,
             }
+            _save_pitch_registry()  # FIX F4: el job en curso sobrevive a un reinicio
         background_tasks.add_task(
             _run_pitch_job, job_id, file, mode, scale, corrections,
             input_data=input_data, input_filename=input_filename,
@@ -926,6 +1024,7 @@ def create_router(**dependencies):
                     pass
             with _PITCH_JOBS_LOCK:
                 PITCH_JOBS.pop(job_id, None)
+            _save_pitch_registry()
             raise HTTPException(404, "Pitch job expired")
         status = job.get("status")
         if status == "processing":
@@ -933,18 +1032,24 @@ def create_router(**dependencies):
         if status == "error":
             with _PITCH_JOBS_LOCK:
                 PITCH_JOBS.pop(job_id, None)
+            _save_pitch_registry()
             raise HTTPException(500, job.get("error", "Pitch correction failed"))
         if status == "done":
             path = job.get("path")
             if not path or not os.path.exists(path):
                 with _PITCH_JOBS_LOCK:
                     PITCH_JOBS.pop(job_id, None)
+                _save_pitch_registry()
                 raise HTTPException(404, "Pitch result file missing")
-            # Una vez descargado, limpiar el job del registry (el archivo se
-            # sirve vía FileResponse que lo lee antes de que el handler retorne).
+            # Una vez descargado, limpiar el job del registry. El archivo se
+            # sirve vía SelfCleaningFileResponse: se borra al terminar el
+            # streaming (F8: una BackgroundTask no corría si el cliente se
+            # desconectaba a media descarga; ahora el finally del __call__
+            # garantiza el borrado en todos los caminos).
             with _PITCH_JOBS_LOCK:
                 PITCH_JOBS.pop(job_id, None)
-            return FileResponse(
+            _save_pitch_registry()
+            return SelfCleaningFileResponse(
                 path,
                 media_type="audio/wav",
                 filename=f"pitch_corrected_{job_id[:8]}.wav",

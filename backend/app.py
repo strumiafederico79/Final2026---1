@@ -3,7 +3,9 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
+import threading
 import time
 import uuid
 import warnings
@@ -386,22 +388,41 @@ install_jwt_redaction()
 # D-3: START_TIME global para uptime en /health (set en startup del lifespan)
 START_TIME = time.time()
 
-async def _preview_cleanup_loop() -> None:
-    """FIX M6: barrido periódico (1 h) de snapshots/renders/meters vencidos.
+async def _maintenance_loop() -> None:
+    """FIX M6 (+F3/F5/F8): barrido periódico (1 h) de recursos vencidos.
 
-    cleanup() existía pero nadie lo llamaba: el directorio de previews
-    crecía sin límite. Se ejecuta al arrancar y después cada hora, en un
-    thread aparte para no bloquear el event loop."""
+    - preview_renderer.cleanup(): snapshots/renders/meters (FIX M6: existía
+      pero nadie lo llamaba).
+    - cleanup_old(): TTL de PROCESSED_DIR/STEMS_DIR (F8: antes solo corría
+      al iniciar un job de mastering; si el usuario solo usaba /dsp,
+      PROCESSED_DIR crecía sin bound).
+    - sweep_upload_orphans(): órfanos de UPLOAD_DIR por prefijo+TTL (F5).
+    - jobs.prune_jobs(): podado de jobs.json (F3).
+    Todo en to_thread para no bloquear el event loop."""
     while True:
         await asyncio.sleep(3600)
         try:
             await asyncio.to_thread(preview_renderer.cleanup)
         except Exception:
             logger.exception("Preview cleanup periódico falló")
+        try:
+            await asyncio.to_thread(cleanup_old)
+        except Exception:
+            logger.exception("cleanup_old() periódico falló")
+        try:
+            await asyncio.to_thread(sweep_upload_orphans)
+        except Exception:
+            logger.exception("Sweep de órfanos en uploads/ falló")
+        try:
+            await asyncio.to_thread(jobs.prune_jobs)
+        except Exception:
+            logger.exception("Podado periódico de jobs falló")
 
 
-# D-3: lifespan — graceful shutdown: registrar arranque, luego en shutdown
-# esperar (máx 30s) a los jobs activos antes de cerrar el proceso.
+# D-3: lifespan — graceful shutdown: registrar arranque, recuperar estado
+# (F1/F4/F5), mantener loop horario, y en shutdown esperar (máx 30s) a los
+# jobs activos (join REAL de threads, ver _wait_active_job_threads) antes
+# de cerrar el proceso.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global START_TIME
@@ -412,25 +433,32 @@ async def lifespan(app: FastAPI):
     # (deprecado); ahora se invoca desde el lifespan, que es el mecanismo
     # soportado y ya coexistía con on_event (shutdown duplicado).
     _check_production_secrets()
-    # FIX M6: barrido inicial de previews vencidos + loop horario.
+    # FIX F1+F4+F5: recuperación de estado idempotente (jobs atascados →
+    # failed, pitch registry persistido, órfanos en uploads/, podado de
+    # jobs.json). En un thread: toca disco y el store completo.
+    try:
+        await asyncio.to_thread(_run_startup_recovery)
+    except Exception:
+        logger.exception("Recovery de arranque falló")
+    # FIX M6 (+F3/F5/F8): barrido inicial de previews vencidos + loop horario.
     try:
         await asyncio.to_thread(preview_renderer.cleanup)
     except Exception:
         logger.exception("Preview cleanup inicial falló")
-    _cleanup_task = asyncio.create_task(_preview_cleanup_loop())
+    _maintenance_task = asyncio.create_task(_maintenance_loop())
     yield
-    _cleanup_task.cancel()
-    # D-3: shutdown — esperar jobs activos (máx 30s) antes de morir
+    _maintenance_task.cancel()
+    # FIX F1b: shutdown — esperar jobs activos (máx 30s) antes de morir.
+    # El bloque anterior llamaba job.wait() sobre dicts planos de get_all()
+    # → AttributeError silenciado: el drain NUNCA ocurría (código muerto).
+    # Ahora join real de los threads registrados por _wrap_job_runner.
     logger.info("LGMDM shutdown: esperando jobs activos (timeout 30s) ...")
     try:
-        running_jobs = [j for j in jobs.get_all().values() if j.get("status") == "processing"]
-        if running_jobs:
-            logger.info("LGMDM shutdown: %d job(s) activo(s) en curso", len(running_jobs))
-        for job in running_jobs:
-            try:
-                await asyncio.wait_for(job.wait(), timeout=30)
-            except (asyncio.TimeoutError, AttributeError, TypeError) as exc:
-                logger.warning("LGMDM shutdown: job %s no finalizó en 30s (%s)", job.get("job_id", "?"), type(exc).__name__)
+        still = await asyncio.wait_for(asyncio.to_thread(_wait_active_job_threads, 30), timeout=35)
+        if still:
+            logger.warning("LGMDM shutdown: %d thread(s) de job no finalizaron en 30s (se van con el proceso)", len(still))
+    except asyncio.TimeoutError:
+        logger.warning("LGMDM shutdown: timeout esperando threads de jobs")
     except Exception:
         logger.exception("LGMDM shutdown: error al esperar jobs activos")
     # FIX B5: cierre de recursos que vivía en @app.on_event("shutdown").
@@ -660,6 +688,15 @@ def _shutdown_runtime_resources():
     except Exception:
         logger.exception("No se pudo detener reference_library watcher correctamente")
 
+    # FIX F6: apagar el pool de workers persistentes de preview (agent 1
+    # introdujo _PreviewWorkerPool; shutdown() existe pero nadie lo llamaba).
+    # Poison pill + kill de seguridad, idempotente. Sin esto, en un
+    # SIGKILL los workers (daemon) quedan huérfanos renderizando en CPU.
+    try:
+        preview_renderer.shutdown()
+    except Exception:
+        logger.exception("No se pudo apagar el pool de workers de preview")
+
 def sanitize_track_name(name: Optional[str], fallback: str = "mastered") -> str:
     """Limpia un nombre de tema provisto por el usuario para usarlo como filename seguro."""
     if not name:
@@ -809,6 +846,215 @@ def cleanup_old() -> None:
     if deleted_files > 0 or deleted_dirs > 0:
         logger.info(f"🧹 Cleanup: {deleted_files} archivos + {deleted_dirs} directorios borrados (TTL: {PROCESSED_TTL}s)")
 
+# ── F5: sweep de órfanos en UPLOAD_DIR (prefijos estrictos + TTL) ──────────
+# UPLOAD_DIR no tenía NINGÚN TTL: los órfanos concretos eran (a) stems de
+# sesión mix_{sid}_{name}.* de sesiones abandonadas, (b) job_in_*.wav de
+# /master/normalize que _run_normalize_job nunca borraba, (c) temporales WS
+# (stream_*/refws_*) y (d) pitch_out_*.wav (ver F4). Todo lo que vive en
+# UPLOAD_DIR lo genera el server con estos prefijos; un file que NO matchea
+# nunca se toca (defensa contra borrado accidental).
+try:
+    UPLOAD_ORPHAN_TTL = int(os.getenv("UPLOAD_ORPHAN_TTL", str(6 * 3600)))
+except ValueError:
+    UPLOAD_ORPHAN_TTL = 6 * 3600
+
+_UPLOAD_ORPHAN_PREFIXES = (
+    # mixer: stems de sesión abandonados (mixer.py:81)
+    "mix_",
+    # mastering: input de /master/normalize que nunca se limpiaba (routers/mastering.py:981)
+    "job_in_",
+    # WebSockets: temporales de upload (streaming.py:377, 754, 816)
+    "stream_", "refws_src_", "refws_ref_",
+    # IA / análisis
+    "aisuggest_", "analysis_", "analyze_", "advice_", "spectrum_", "norm_",
+    # pitch-correct (F4): in (finally) y out (TTL)
+    "pitch_in_", "pitch_out_",
+    # multi-referencia + sync
+    "multiref_in_", "multiref_combined_", "sync_in_", "sync_ref_",
+    # DSP avanzado: inputs *.tmp (advanced_dsp.py)
+    "tamer_in_", "inf_in_", "sub_in_", "iso_in_", "match_tgt_", "match_ref_",
+    "demask_tgt_", "demask_msk_", "penalty_in_", "phase_in_", "tilt_in_", "drmeter_in_",
+)
+# Inputs de jobs: {job_id}_{filename} donde job_id es un uuid4 hex de 32 chars
+# (routers/mastering.py:466,592,760; stems.py:57; ai.py:168).
+_UPLOAD_ORPHAN_JOB_RE = re.compile(r"^[0-9a-f]{32}_.+")
+
+
+def sweep_upload_orphans(ttl_sec: Optional[int] = None) -> int:
+    """FIX F5: borra de UPLOAD_DIR solo archivos que matchean UN prefijo
+    estricto (o el patrón {job_id}_*) Y superan el TTL por mtime.
+    Idempotente; devuelve la cantidad borrada."""
+    ttl = UPLOAD_ORPHAN_TTL if ttl_sec is None else int(ttl_sec)
+    now = time.time()
+    removed = 0
+    try:
+        entries = os.listdir(UPLOAD_DIR)
+    except OSError as e:
+        logger.warning("Sweep uploads/: no se pudo listar %s (%s)", UPLOAD_DIR, e)
+        return 0
+    for fname in entries:
+        fpath = os.path.join(UPLOAD_DIR, fname)
+        try:
+            if not os.path.isfile(fpath):
+                continue
+            if not (fname.startswith(_UPLOAD_ORPHAN_PREFIXES) or _UPLOAD_ORPHAN_JOB_RE.match(fname)):
+                continue
+            if (now - os.path.getmtime(fpath)) <= ttl:
+                continue
+            os.remove(fpath)
+            removed += 1
+        except OSError:
+            continue
+    if removed:
+        logger.info("🧹 Sweep uploads/: %d archivo(s) órfano(s) borrado(s) (TTL %ds)", removed, ttl)
+    return removed
+
+
+def _run_startup_recovery() -> None:
+    """FIX F1+F4+F5: recuperación de estado idempotente al arrancar.
+
+    Después de un kill -KILL / crash / OOM (la escalación de start.sh, ver
+    F1) quedan: (a) jobs queued/processing atascados para siempre, (b) sus
+    inputs {job_id}_* en uploads/, (c) el registry de pitch-correct vacío
+    (en RAM) con pitch_out_*.wav huérfanos en disco, (d) jobs.json creciendo
+    sin bound. Este bloque lo recupera todo, una sola vez, con logging:
+
+      1. Jobs queued/processing → failed "el servidor se reinició durante
+         el procesamiento" + borrado de sus inputs {job_id}_*.
+      2. Pitch registry: carga el registry persistido a disco (F4) y barra
+         vencidos.
+      3. Sweep de órfanos en uploads/ (prefijos + TTL) — recoge los
+         pitch_out_*.wav históricos y futuros.
+      4. Podado de jobs.json (últimos N + TTL sobre terminales).
+    """
+    # 1) jobs atascados
+    try:
+        stale = [
+            job_id for job_id, job in jobs.get_all_lite().items()
+            if job.get("status") in ("queued", "processing")
+        ]
+        for job_id in stale:
+            jobs.mark_failed(job_id, "El servidor se reinició durante el procesamiento.", stage="failed")
+            jobs.append_log(job_id, "Recovery de arranque: el job quedó atascado por un reinicio del servidor.",
+                            stage="failed", level="warning")
+            # el input {job_id}_* de ese job ya no va a ser usado: borrarlo
+            # ya (no esperar el TTL) porque el job está marcado failed.
+            try:
+                for fname in os.listdir(UPLOAD_DIR):
+                    if fname.startswith(job_id + "_"):
+                        try:
+                            os.remove(os.path.join(UPLOAD_DIR, fname))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+        if stale:
+            logger.info("Recovery: %d job(s) atascado(s) marcado(s) como failed", len(stale))
+    except Exception:
+        logger.exception("Recovery: no se pudieron marcar jobs atascados como failed")
+
+    # 2) pitch registry (F4): cargar el persistido + sweep
+    try:
+        try:
+            from .routers import mastering as _mastering_router_mod
+        except ImportError:
+            from routers import mastering as _mastering_router_mod
+        _mastering_router_mod.recover_pitch_jobs()
+    except Exception:
+        logger.exception("Recovery: no se pudo recuperar el registry de pitch-correct")
+
+    # 3) órfanos en uploads/
+    try:
+        sweep_upload_orphans()
+    except Exception:
+        logger.exception("Recovery: sweep de órfanos en uploads/ falló")
+
+    # 4) podado de jobs.json
+    try:
+        removed = jobs.prune_jobs()
+        if removed:
+            logger.info("Recovery: %d job(es) podado(s) de jobs.json", removed)
+    except Exception:
+        logger.exception("Recovery: podado de jobs falló")
+
+
+# ── F1b + F2: tracking real de threads de jobs + tope de concurrencia ──────
+# Antes el "esperar jobs activos (máx 30 s)" del shutdown llamaba
+# job.wait() sobre DICTS planos (get_all() no devuelve objetos con wait) →
+# AttributeError silenciado: el drain NUNCA ocurría. Ahora: cada runner se
+# ejecuta vía _wrap_job_runner, que (a) registra el thread en
+# curso para que el shutdown haga join REAL (máx 30 s), y (b) acota la
+# concurrencia a LGMDM_MAX_CONCURRENT_JOBS (default 2): N submits ya no
+# son N process_audio en paralelo — los excedentes esperan un slot.
+# CAMBIO DE COMPORTAMIENTO documentado: un submit puede responder
+# "queued" y el procesamiento arrancar hasta ~segundos después cuando hay
+# jobs en curso (antes arrancaba siempre inmediato).
+_ACTIVE_JOB_THREADS: "set[threading.Thread]" = set()
+_ACTIVE_JOBS_LOCK = threading.Lock()
+try:
+    JOB_CONCURRENCY_LIMIT = max(1, int(os.getenv("LGMDM_MAX_CONCURRENT_JOBS", "2")))
+except ValueError:
+    JOB_CONCURRENCY_LIMIT = 2
+_JOB_SLOTS = threading.Semaphore(JOB_CONCURRENCY_LIMIT)
+
+
+def _wrap_job_runner(fn):
+    """Factory (F1b+F2): devuelve un wrapper de `fn` que ejecuta
+    `fn(*args, **kwargs)` con (a) tracking del thread en curso para el
+    join real del shutdown y (b) tope de concurrencia por slots.
+
+    Si hay slot libre, corre inline en el thread actual (comportamiento de
+    siempre: BackgroundTask/await se resuelve cuando el job termina). Si
+    no, spawnea un thread daemon que espera el slot y luego ejecuta: el
+    caller (BackgroundTask) se resuelve enseguida y el job arranca cuando
+    se libre un slot.
+
+    `._lgmdm_tracked` evita doble wrap (streaming.py lo chequea porque su
+    create_router puede volver a correr tras un reload de app en tests)."""
+    def _wrapped(*args, **kwargs):
+        def _work():
+            t = threading.current_thread()
+            with _ACTIVE_JOBS_LOCK:
+                _ACTIVE_JOB_THREADS.add(t)
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                with _ACTIVE_JOBS_LOCK:
+                    _ACTIVE_JOB_THREADS.discard(t)
+
+        if _JOB_SLOTS.acquire(blocking=False):
+            try:
+                return _work()
+            finally:
+                _JOB_SLOTS.release()
+
+        def _wait_and_run():
+            with _JOB_SLOTS:
+                _work()
+
+        threading.Thread(target=_wait_and_run, name="lgmdm-job-waiting-slot", daemon=True).start()
+        return None
+
+    _wrapped._lgmdm_tracked = True
+    _wrapped.__name__ = getattr(fn, "__name__", "job_runner")
+    _wrapped.__doc__ = getattr(fn, "__doc__", None)
+    return _wrapped
+
+
+def _wait_active_job_threads(timeout: float) -> list:
+    """FIX F1b: join REAL de los threads de jobs en curso (reemplaza el
+    job.wait() muerto). Devuelve los threads que no terminaron a tiempo."""
+    with _ACTIVE_JOBS_LOCK:
+        threads = list(_ACTIVE_JOB_THREADS)
+    deadline = time.time() + timeout
+    for t in threads:
+        remaining = deadline - time.time()
+        if remaining > 0:
+            t.join(timeout=remaining)
+    with _ACTIVE_JOBS_LOCK:
+        return list(_ACTIVE_JOB_THREADS)
+
+
 # Workers de background: la lógica de ejecución vive en job_runners.py;
 # app.py solo ensambla sus dependencias y expone la API HTTP/WebSocket.
 run_mastering_job, run_reference_job, run_normalize_job, run_stems_job = create_job_runners(
@@ -823,6 +1069,17 @@ run_mastering_job, run_reference_job, run_normalize_job, run_stems_job = create_
     measure_lufs_integrated=measure_lufs_integrated,
     stems_dir=STEMS_DIR,
 )
+
+# FIX F1b+F2: TODOS los runners pasan por tracking + tope de concurrencia
+# ANTES de que los routers los consuman (los routers se construyen más
+# abajo, con dict(globals()) / kwargs, así ven la versión envuelta).
+# run_tracked se expone por globals para que streaming.py envuelva su
+# run_mix_job propio con el mismo wrapper.
+run_mastering_job = _wrap_job_runner(run_mastering_job)
+run_reference_job = _wrap_job_runner(run_reference_job)
+run_normalize_job = _wrap_job_runner(run_normalize_job)
+run_stems_job = _wrap_job_runner(run_stems_job)
+run_tracked = _wrap_job_runner
 
 
 app.include_router(create_info_router(

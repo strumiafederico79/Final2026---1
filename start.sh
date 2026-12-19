@@ -114,6 +114,13 @@ detect_host() {
 
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 
+# FIX F11: devuelve el PID que escucha en $1 (vacío si no se puede saber).
+# Con el pidfile muerto pero el puerto ocupado → huérfano del supervisor
+# (wrapper muerto, uvicorn re-adeptado a init).
+port_owner() {
+  ss -ltnp 2>/dev/null | awk -v p=":$1" '$4 ~ p"$"' | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2
+}
+
 # --- 1. dependencias del sistema -------------------------------------------
 install_system_deps() {
   [[ "${SKIP_APT:-0}" == "1" ]] && return 0
@@ -203,14 +210,36 @@ setup_frontend() {
 # --- 4. arranque ------------------------------------------------------------
 start_backend() {
   if is_running "$BACK_PID"; then say "Backend ya estaba corriendo (PID $(cat "$BACK_PID"))"; return; fi
-  port_busy "$BACKEND_PORT" && die "El puerto $BACKEND_PORT ya está ocupado por otro proceso"
+  if port_busy "$BACKEND_PORT"; then
+    # FIX F11: si el pidfile no está vivo pero el puerto sí está ocupado,
+    # es un uvicorn huérfano (el wrapper murió: OOM-killer, kill -9 manual).
+    local owner; owner="$(port_owner "$BACKEND_PORT")"
+    if [[ -n "$owner" ]]; then
+      die "El puerto $BACKEND_PORT está ocupado por el PID $owner con nuestro pidfile muerto (uvicorn huérfano del supervisor). Si es tuyo: kill $owner  (o ./start.sh stop y volver a ./start.sh start)."
+    fi
+    die "El puerto $BACKEND_PORT ya está ocupado por otro proceso"
+  fi
   cd "$BACKEND"
   say "Arrancando backend en 127.0.0.1:$BACKEND_PORT"
   # setsid => grupo propio, así stop mata uvicorn y sus workers
-  # Loop supervisor: si uvicorn muere (crash/panic), relanza a los 2s en vez
-  # de dejar el frontend polleando 500s contra un proxy muerto. El pidfile
-  # guarda el PID del wrapper (líder del grupo setsid): stop lo mata igual.
-  setsid bash -c 'while true; do .venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port "$1" >> "$2" 2>&1; sleep 2; done' _ "$BACKEND_PORT" "$BACK_LOG" \
+  # Loop supervisor: si uvicorn muere (crash/panic), relanza EN VEZ de dejar
+  # el frontend polleando 500s contra un proxy muerto. El pidfile guarda el
+  # PID del wrapper (líder del grupo setsid): stop lo mata igual.
+  # FIX F11: backoff exponencial (2s→60s) en crash-loop; si uvicorn vivió
+  # >=60s (ciclo sano, ej. un restart manual) el backoff se resetea a 2s.
+  setsid bash -c '
+    backoff=2
+    while true; do
+      started=$(date +%s)
+      .venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port "$1" >> "$2" 2>&1
+      now=$(date +%s)
+      if (( now - started >= 60 )); then
+        backoff=2
+      else
+        sleep "$backoff"
+        backoff=$(( backoff * 2 )); (( backoff > 60 )) && backoff=60
+      fi
+    done' _ "$BACKEND_PORT" "$BACK_LOG" \
     < /dev/null &
   echo $! > "$BACK_PID"
 
@@ -227,7 +256,14 @@ start_backend() {
 
 start_frontend() {
   if is_running "$FRONT_PID"; then say "Frontend ya estaba corriendo (PID $(cat "$FRONT_PID"))"; return; fi
-  port_busy "$FRONTEND_PORT" && die "El puerto $FRONTEND_PORT ya está ocupado por otro proceso"
+  if port_busy "$FRONTEND_PORT"; then
+    # FIX F11: mismo caso que el backend — pidfile muerto + puerto ocupado.
+    local owner; owner="$(port_owner "$FRONTEND_PORT")"
+    if [[ -n "$owner" ]]; then
+      die "El puerto $FRONTEND_PORT está ocupado por el PID $owner con nuestro pidfile muerto (vite huérfano del supervisor). Si es tuyo: kill $owner  (o ./start.sh stop y volver a ./start.sh start)."
+    fi
+    die "El puerto $FRONTEND_PORT ya está ocupado por otro proceso"
+  fi
   cd "$FRONTEND"
   # tokens/themes se sirven desde public/css/base/ (generados desde css/base/):
   # sincronizar antes de vite, que los sirve verbatim vía <link>.

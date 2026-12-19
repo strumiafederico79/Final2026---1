@@ -401,4 +401,32 @@ def create_jobs_router(*, jobs, sanitize_track_name, processed_dir: Optional[str
             raise HTTPException(404, "Job no encontrado")
         return jobs.archive(job_id, reason=reason)
 
+    # FIX F2: antes los jobs eran start-only — "canceled" estaba en
+    # VALID_STAGES pero ninguna ruta lo seteaba; un job de 10 min no se
+    # podía detener si el usuario cambiaba de opinión.
+    @router.post("/jobs/{job_id}/cancel", tags=["Jobs"])
+    def cancel_job(job_id: str):
+        """Cancela un job de forma idempotente (no-op si ya está en estado
+        terminal). El thread DSP en curso no se detiene a mitad (el motor
+        no tiene cancelación cooperativa), pero el job queda `canceled`
+        de inmediato y el runner descarta su resultado final."""
+        if not jobs.exists(job_id):
+            raise HTTPException(404, "Job no encontrado")
+        return jobs.cancel_job(job_id)
+
+    # FIX F3: JobService.delete() existía pero NINGÚN router la llamaba —
+    # los jobs vivían en jobs.json para siempre. Ahora se expone (solo
+    # para jobs en estado terminal: no tiene sentido borrar uno en curso).
+    _TERMINAL_STATUSES = {"done", "failed", "error", "canceled", "archived"}
+
+    @router.delete("/jobs/{job_id}", tags=["Jobs"])
+    def delete_job(job_id: str):
+        if not jobs.exists(job_id):
+            raise HTTPException(404, "Job no encontrado")
+        status = jobs.get_job(job_id).get("status")
+        if status not in _TERMINAL_STATUSES:
+            raise HTTPException(409, f"No se puede borrar un job en estado '{status}' (cancelalo primero si querés descartarlo).")
+        jobs.delete(job_id)
+        return {"deleted": job_id}
+
     return router
