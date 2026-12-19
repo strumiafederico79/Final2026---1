@@ -1,5 +1,6 @@
 import { lg, type LgmdmUiSlice } from '../../core/lgmdm';
 import type { ApiClient, DownloadResult } from '../../core/api';
+import { renderDeliveryCheck } from './delivery-check';
 // features/workspace/mastering-actions.ts — Master, Auto-Mastering IA, Analyze, Advice, Spectrum, Stems, Polling.
 //
 // Carga tras `core/state.ts` (necesita state.selectedFile), `workspace/sliders-ui.ts`
@@ -642,7 +643,7 @@ function startPolling(jobId: string): void {
         stage?: string;
         download_url?: string;
         analysis_before?: { lufs?: number };
-        analysis_after?: { lufs?: number };
+        analysis_after?: { lufs?: number; true_peak_db?: number; peak_db?: number; lra?: number | null };
         ab_loudness_match?: { original_lufs: number; master_lufs: number; target_lufs: number; original_gain_db: number; master_gain_db: number };
         chain_meters?: Record<string, unknown>;
         mix_advice_before?: Record<string, unknown>;
@@ -665,6 +666,17 @@ function startPolling(jobId: string): void {
         state.downloadUrl = finalUrl;
         const btn = document.getElementById('btnDownload');
         if (btn) btn.style.display = 'block';
+
+        // Recomendación LANDR-gap #5 (parte FE): panel de chequeo de entrega
+        // con las métricas del master final — qué hace cada plataforma de
+        // streaming con el loudness. Best-effort (si falla, no aparece).
+        {
+          const aft = data.analysis_after;
+          const tp = aft?.true_peak_db ?? aft?.peak_db;
+          if (aft && Number.isFinite(aft.lufs) && Number.isFinite(tp)) {
+            void renderDeliveryCheck('deliveryCheckPanel', Number(aft.lufs), Number(tp), aft.lra ?? null);
+          }
+        }
 
         const abBtn = document.getElementById('btnAB') as HTMLButtonElement | null;
         if (abBtn && typeof window.setupABPlayer === 'function') {

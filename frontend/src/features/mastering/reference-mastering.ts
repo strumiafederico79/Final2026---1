@@ -7,6 +7,7 @@ import { byId } from '../../core/dom';
 import { lg, lgmdm, type LgmdmApiSlice, type LgmdmUiSlice } from '../../core/lgmdm';
 import type { ApiClient } from '../../core/api';
 import type { PublicState } from '../../core/state';
+import { renderDeliveryCheck } from '../workspace/delivery-check';
 
 // Helpers de slice no-opcional: el bridge LGMDM siempre está montado por
 // core/state+api+ui al cargar la app; si falta, antes el acceso lanzaba
@@ -926,9 +927,12 @@ function startReferencePolling(jobId: string): void {
         analysis_before?: { lufs?: number };
         // P3-7: el backend devuelve un OBJETO {frequencies_hz, magnitudes_db,
         // n_fft} (spectrum_analysis_fft), no un array — tipado antes como number[].
-        analysis_after?: { lufs?: number; fft_spectrum?: { frequencies_hz?: number[]; magnitudes_db?: number[]; n_fft?: number } };
+        analysis_after?: { lufs?: number; true_peak_db?: number; peak_db?: number; lra?: number | null; fft_spectrum?: { frequencies_hz?: number[]; magnitudes_db?: number[]; n_fft?: number } };
         ab_loudness_match?: { original_lufs: number; master_lufs: number; target_lufs: number; original_gain_db: number; master_gain_db: number };
         mix_advice_after?: Record<string, unknown>;
+        // Recomendación LANDR-gap #5 (FE): métricas del master para el panel
+        // de chequeo de entrega.
+        platform?: string;
         // Tanda B (UI del reporte): gate de calidad de la referencia, check de
         // traducción mono y variantes tonales (premium real, backend 7a97c79).
         reference_quality?: { clip_ratio?: number; true_peak_dbtp?: number; degraded?: boolean };
@@ -1028,6 +1032,18 @@ function startReferencePolling(jobId: string): void {
           });
         }
         window.renderAnalysisComparison?.(data.analysis_before || {}, data.analysis_after || {});
+        // Recomendación LANDR-gap #5 (FE): panel de chequeo de entrega con
+        // las métricas del master por referencia. Best-effort.
+        if (Number.isFinite(data.analysis_after?.lufs)
+            && Number.isFinite(data.analysis_after?.true_peak_db ?? data.analysis_after?.peak_db)) {
+          void renderDeliveryCheck(
+            'deliveryCheckPanel',
+            Number(data.analysis_after!.lufs),
+            Number(data.analysis_after!.true_peak_db ?? data.analysis_after!.peak_db),
+            data.analysis_after?.lra ?? null,
+            data.platform ?? null,
+          );
+        }
         if (data.analysis_reference?.fft_spectrum && data.analysis_after?.fft_spectrum) {
           (window.renderFFT as ((s: Array<{ label: string; data: unknown; color?: string }>) => void) | undefined)?.([
             { label: 'Referencia', data: data.analysis_reference.fft_spectrum, color: 'var(--ui-accent-2)' },
