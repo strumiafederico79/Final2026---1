@@ -272,6 +272,75 @@ def _merge_query_params(params: dict, query_params) -> dict:
     return params
 
 
+# ── Feature roadmap #14: modo "voz hablada" (podcast/voz) ──────────────────
+# El preset completo vive en voice_profile.py (única fuente de verdad) para
+# que GET /voice/preset y este merge lean exactamente el mismo dict. El merge
+# se hace acá (capa de router) y no en mastering.py porque: (a) es mínimo
+# invasivo — mastering.py es crítico (7900+ líneas) y no se toca; (b) los
+# endpoints /master ya arman su dict `params` en esta capa.
+def _apply_voice_mode(params: dict) -> dict:
+    """Aplica el preset de voz hablada como BASE del dict params.
+
+    Semántica del merge: el usuario GANA en todo, EXCEPTO el techo del
+    limitador (limiter_ceiling / ceiling_db): ahí el preset actúa como techo
+    de seguridad y se toma el MÍNIMO entre lo que trae el request y el techo
+    del preset (-1.5 dBTP). Misma lógica que process_audio ya usa con el
+    techo de plataforma. Por qué: los endpoints traen un default de techo
+    -0.3 dB que nadie "pidió" explícitamente; si pisara el preset, el modo
+    voz masterizaría más caliente de lo que promete. Un techo MÁS estricto
+    pedido por el usuario siempre se respeta.
+
+    Reconoce ``voice_mode`` (bool) o ``mode`` == "voice"/"voz". Ambas keys se
+    consumen (no llegan a process_audio, que las desconoce).
+    """
+    raw = params.pop("voice_mode", None)
+    if raw is None:
+        raw = params.pop("mode", None)
+    else:
+        params.pop("mode", None)
+    if isinstance(raw, str):
+        enabled = raw.strip().lower() in ("1", "true", "yes", "on", "voice", "voz")
+    else:
+        enabled = bool(raw)
+    if not enabled:
+        return params
+
+    try:
+        from ..voice_profile import merge_voice_over_params
+    except ImportError:  # pragma: no cover - ejecucion directa uvicorn app:app
+        from voice_profile import merge_voice_over_params
+
+    preset = merge_voice_over_params()
+    # Usuario gana: las keys explícitas (no None) del request pisan el preset.
+    explicit = {k: v for k, v in params.items() if v is not None}
+    merged = {**preset, **explicit}
+
+    # Techo de seguridad (ver docstring): se normaliza ceiling_db (dB) y
+    # limiter_ceiling (lineal) a un único limiter_ceiling = min(...), y se
+    # elimina ceiling_db para que _run_mastering_sync no re-pise el techo
+    # elegido con su conversión posterior (10^(dB/20)).
+    techos = []
+    if "limiter_ceiling" in preset:
+        try:
+            techos.append(float(preset["limiter_ceiling"]))
+        except (TypeError, ValueError):
+            pass
+    if params.get("limiter_ceiling") is not None:
+        try:
+            techos.append(float(params["limiter_ceiling"]))
+        except (TypeError, ValueError):
+            pass
+    if params.get("ceiling_db") is not None:
+        try:
+            techos.append(10.0 ** (float(params["ceiling_db"]) / 20.0))
+        except (TypeError, ValueError):
+            pass
+    merged.pop("ceiling_db", None)
+    if techos:
+        merged["limiter_ceiling"] = min(techos)
+    return merged
+
+
 async def _run_mastering_sync(
     file: Optional[UploadFile],
     params: dict,
@@ -410,6 +479,7 @@ def create_router(**dependencies):
         platform_target: str = Query(None, description="spotify|youtube|apple_music|tidal|club|cd"),
         output_format: str = Form("wav", pattern="^(wav|flac|mp3)$"),
         output_bit_depth: int = Query(24, description="Bit depth de salida (WAV/FLAC): 16, 24 o 32 (float). Se aplica dither TPDF si baja de 32."),
+        voice_mode: bool = Query(False, description="Roadmap #14: modo voz hablada — aplica el preset de voz (voice_profile.py) como base sobre el preset elegido; los params del request ganan."),
         mb_low_crossover: float = Query(None, ge=20.0, le=2000.0),
         mb_high_crossover: float = Query(None, ge=500.0, le=20000.0),
         mb_low_threshold_db: float = Query(None, ge=-60.0, le=0.0),
@@ -454,6 +524,13 @@ def create_router(**dependencies):
         if input_gain_db is not None:
             params["input_gain_db"] = input_gain_db
 
+        # Roadmap #14: modo voz hablada. El preset de voz se aplica como base
+        # ENCIMA del preset elegido (voz es la base más específica; los
+        # overrides del request siguen ganando — ver _apply_voice_mode).
+        if voice_mode:
+            params["voice_mode"] = True
+        params = _apply_voice_mode(params)
+
         # Sync: ejecutar el mastering ahora y devolver el WAV. Antes este endpoint
         # respondía JSON con job_id (engañoso bajo el nombre /master/preset).
         return await _run_mastering_sync(file, params)
@@ -467,6 +544,7 @@ def create_router(**dependencies):
         platform_target: str = Query(None, description="spotify|youtube|apple_music|tidal|club|cd"),
         output_format: str = Form("wav", pattern="^(wav|flac|mp3)$"),
         output_bit_depth: int = Query(24, description="Bit depth de salida (WAV/FLAC): 16, 24 o 32 (float). Se aplica dither TPDF si baja de 32."),
+        voice_mode: bool = Query(False, description="Roadmap #14: modo voz hablada — aplica el preset de voz (voice_profile.py) como base; los params del request ganan."),
         loudness_target: Optional[float] = Query(None, ge=-30.0, le=-4.0, description="Si se especifica fija el LUFS de salida a este valor."),
         mb_low_crossover: float = Query(None, ge=20.0, le=2000.0),
         mb_high_crossover: float = Query(None, ge=500.0, le=20000.0),
@@ -551,6 +629,13 @@ def create_router(**dependencies):
             if val is not None and k not in params:
                 params[k] = val
 
+        # Roadmap #14: modo voz hablada. voice_mode llega como query param
+        # (declarado arriba); el filtro por firma de process_audio lo
+        # descartaría, así que se re-inyecta antes del merge.
+        if voice_mode:
+            params["voice_mode"] = True
+        params = _apply_voice_mode(params)
+
         jobs = dependencies.get("jobs")
         run_mastering_job = dependencies.get("run_mastering_job")
         upload_dir = dependencies.get("UPLOAD_DIR")
@@ -588,6 +673,7 @@ def create_router(**dependencies):
         # P3-2: `headroom_db` eliminado (no existe en process_audio; el
         # filtro de kwargs lo descartaba siempre — parámetro muerto).
         ceiling_db: float = Query(-0.3, ge=-1.0, le=0.0),
+        voice_mode: bool = Query(False, description="Roadmap #14: modo voz hablada — aplica el preset de voz (voice_profile.py) como base; los params del request ganan."),
     ):
         params = {"output_format": output_format, "output_bit_depth": output_bit_depth,
                   "ceiling_db": ceiling_db}
@@ -603,6 +689,14 @@ def create_router(**dependencies):
         #  - FIX 4: además se traían ~145 sliders de la cadena que este endpoint
         #    descartaba silenciosamente (masterizaba con defaults).
         _merge_query_params(params, request.query_params)
+
+        # Roadmap #14: modo voz hablada. voice_mode se declara arriba porque
+        # _merge_query_params solo copia kwargs de process_audio (lo
+        # descartaría); el merge usa el preset como base y deja que los
+        # params del usuario ganen.
+        if voice_mode:
+            params["voice_mode"] = True
+        params = _apply_voice_mode(params)
 
         # FIX 2: aceptar `library_id` sin `file` (flujo desde la librería).
         resolve_input = dependencies.get("resolve_input_source")

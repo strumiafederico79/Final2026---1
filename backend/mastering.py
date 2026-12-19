@@ -4237,6 +4237,27 @@ def apply_mastering_chain(
     """
     ovs = resolve_oversample(oversample_mode)
 
+    # ── Feature roadmap #20 (parte backend): reporte por etapa ─────────────
+    # El front arma tooltips de "por que suena asi" en un punto del timeline
+    # con estos datos. Reglas (alcance acordado):
+    #   - SOLO datos ya calculados en esta funcion (variables locales); si una
+    #     metrica no existe, se omite la key — no se inventa ni se re-mide.
+    #   - Solo escalares (bool/int/float/str): sin curvas ni arrays, para no
+    #     engordar el JSON de chain_meters que preview_service persiste.
+    #   - Cap duro de ~20 entradas: una por etapa principal de la cadena.
+    stage_report: list[dict] = []
+
+    def _stage_entry(nombre: str, enabled: bool, **metricas) -> None:
+        """Appendea una entrada de stage_report. Las metricas con valor None
+        se omiten (regla: no inventar datos que la etapa no calculo)."""
+        entry: dict = {"stage": str(nombre), "enabled": bool(enabled)}
+        for k, v in metricas.items():
+            if v is None:
+                continue
+            if isinstance(v, (bool, int, float, str)):
+                entry[k] = v
+        stage_report.append(entry)
+
     # Reescala un 0-100 "local" de la cadena al rango [progress_range[0], progress_range[1]]
     # que le corresponde dentro del progreso total reportado por process_audio().
     _p_lo, _p_hi = progress_range
@@ -4254,6 +4275,7 @@ def apply_mastering_chain(
     _chain_progress(2, "Ajustando ganancia de entrada")
     if input_gain_db != 0.0:
         audio = audio * (10.0 ** (input_gain_db / 20.0))
+    _stage_entry("input_gain", input_gain_db != 0.0, gain_db=float(input_gain_db))
 
     # ── 2. Filtros HPF + LPF (fase cero) ────────────────────────────────────
     _chain_progress(6, "Aplicando filtro pasa-altos")
@@ -4261,6 +4283,9 @@ def apply_mastering_chain(
     if not lp_bypass:
         _chain_progress(8, "Aplicando filtro pasa-bajos")
         audio = eq_low_pass(audio, sr, cutoff_hz=lp_cutoff)
+    # El HP corre siempre (incondicional, arriba); el LP es opt-in.
+    _stage_entry("filtros", True, hp_cutoff_hz=float(hp_cutoff),
+                 lp_enabled=not lp_bypass, lp_cutoff_hz=float(lp_cutoff))
 
     # ── 3. EQ correctiva / cirugía (eq1-3 estáticas + dynamic EQ de        ──
     # ── resonancias). Va temprano porque es correctiva sobre problemas del ──
@@ -4279,6 +4304,13 @@ def apply_mastering_chain(
             if gain != 0.0:
                 audio = eq_parametric_band(audio, sr, freq=freq, gain_db=gain, q=q)
 
+    # Reporte de la EQ correctiva estática (eq1-3): bandas aplicadas = las
+    # con gain != 0 (las otras fueron no-ops en ambos modos de fase).
+    _eq_corr_aplicadas = [g for g in (eq1_gain, eq2_gain, eq3_gain) if g != 0.0]
+    _stage_entry("eq_correctiva", bool(_eq_corr_aplicadas),
+                 bandas_aplicadas=len(_eq_corr_aplicadas),
+                 gain_total_db=round(float(sum(_eq_corr_aplicadas)), 2))
+
     audio, reso_meters = dynamic_eq_band(
         audio, sr,
         freq=reso_freq, q=reso_q,
@@ -4286,6 +4318,8 @@ def apply_mastering_chain(
         attack_ms=reso_attack_ms, release_ms=reso_release_ms,
         max_reduction_db=reso_max_reduction_db, bypass=reso_bypass,
     )
+    _stage_entry("dynamic_eq_reso", not reso_bypass, freq_hz=float(reso_freq),
+                 gr_db=reso_meters.get("gr_db"), gr_max_db=reso_meters.get("gr_max_db"))
 
     # ── 3b. Advanced DSP: Supresor espectral dinámico de resonancias (Soothe)
     if not adv_tamer_bypass:
@@ -4325,6 +4359,13 @@ def apply_mastering_chain(
         oversample=ovs, bypass=ms_comp_bypass,
         pdr=ms_comp_pdr, pdr_hold_ms=ms_comp_pdr_hold_ms,
     )
+    _ms_mid_gr = None
+    _ms_side_gr = None
+    if isinstance(ms_comp_meters.get("mid"), dict):
+        _ms_mid_gr = ms_comp_meters["mid"].get("gr_db")
+    if isinstance(ms_comp_meters.get("side"), dict):
+        _ms_side_gr = ms_comp_meters["side"].get("gr_db")
+    _stage_entry("ms_comp", not ms_comp_bypass, mid_gr_db=_ms_mid_gr, side_gr_db=_ms_side_gr)
 
     # ── 5. Compresor de banda ancha (VCA/Opto — "un solo cuerpo":          ──
     # ── Threshold/Ratio/Attack/Release/Makeup). Controla el nivel general  ──
@@ -4385,6 +4426,9 @@ def apply_mastering_chain(
             pdr=comp_pdr, pdr_hold_ms=comp_pdr_hold_ms,
         )
         comp_meters = {**comp_meters, "bypass": False}
+    _stage_entry("compresor", not comp_bypass,
+                 gr_db=comp_meters.get("gr_db"), gr_max_db=comp_meters.get("gr_max_db"),
+                 threshold_db=float(comp_threshold_db), ratio=float(comp_ratio))
 
     # ── 5.5 Compresión paralela (New York style): blend dry original / wet comprimido
     if not _par_bypass:
@@ -4408,6 +4452,8 @@ def apply_mastering_chain(
         audio_pre_comp = None  # liberar memoria
     else:
         par_meters = {"bypass": True, "gr_db": 0.0, "mix": 0.0}
+    _stage_entry("comp_paralelo", not _par_bypass,
+                 mix=par_meters.get("mix"), gr_db=par_meters.get("gr_db"))
 
     # ── 6. EQ tonal / sweetening (eq4-6 + high shelf + low shelf) ──────────
     _chain_progress(34, "Analizando balance tonal")
@@ -4428,6 +4474,11 @@ def apply_mastering_chain(
             "suggested_bands": tb_result["suggested_bands"],
             "summary": tb_result["summary"],
         }
+    # suggested_bands es una lista → no entra al stage_report (solo escalares);
+    # el summary (string) sí, porque la etapa ya lo calculó.
+    _stage_entry("balance_tonal", not tonal_balance_bypass,
+                 amount=float(tonal_balance_amount),
+                 summary=tonal_balance_meters.get("summary"))
 
     _chain_progress(35, "Aplicando ecualización tonal")
     if str(eq_mode).lower() == "linear_phase":
@@ -4457,6 +4508,12 @@ def apply_mastering_chain(
             else:
                 audio = np.stack([sosfilt(_ls_sos, ch) for ch in audio])
 
+    _eq_tonal_aplicadas = [g for g in (eq4_gain, eq5_gain, eq6_gain,
+                                       high_shelf_gain_db, low_shelf_gain_db) if g != 0.0]
+    _stage_entry("eq_tonal", bool(_eq_tonal_aplicadas),
+                 bandas_aplicadas=len(_eq_tonal_aplicadas),
+                 gain_total_db=round(float(sum(_eq_tonal_aplicadas)), 2))
+
     # ── 7. De-esser dedicado (dynamic EQ de banda única, banda de           ──
     # ── sibilancia — mismo mecanismo genérico que el de resonancias del    ──
     # ── paso 3, pero apuntado a la zona de "eses"/"ches").                 ──
@@ -4468,6 +4525,8 @@ def apply_mastering_chain(
         attack_ms=dyneq_attack_ms, release_ms=dyneq_release_ms,
         max_reduction_db=dyneq_max_reduction_db, bypass=dyneq_bypass,
     )
+    _stage_entry("deesser", not dyneq_bypass, freq_hz=float(dyneq_freq),
+                 gr_db=dyneq_meters.get("gr_db"), gr_max_db=dyneq_meters.get("gr_max_db"))
 
     # ── 8. Compresor multibanda (bypass por defecto) ────────────────────────
     _chain_progress(50, "Aplicando compresión multibanda")
@@ -4494,6 +4553,10 @@ def apply_mastering_chain(
         oversample=ovs,
         pdr=mb_pdr, pdr_hold_ms=mb_pdr_hold_ms,
     )
+    _stage_entry("multibanda", not mb_bypass,
+                 low_gr_db=mb_meters.get("low_gr_db"),
+                 mid_gr_db=mb_meters.get("mid_gr_db"),
+                 high_gr_db=mb_meters.get("high_gr_db"))
 
     # ── 9. Moldeador de transientes (opcional) ──────────────────────────────
     _chain_progress(58, "Dando forma a los transientes")
@@ -4501,6 +4564,8 @@ def apply_mastering_chain(
         audio = transient_shaper(audio, sr,
                                  attack_amount=transient_attack,
                                  sustain_amount=transient_sustain)
+    _stage_entry("transientes", bool(transient_attack != 0.0 or transient_sustain != 0.0),
+                 attack=float(transient_attack), sustain=float(transient_sustain))
 
     # ── 10. Saturación armónica (opcional, oversampling x4) ─────────────────
     _chain_progress(64, "Aplicando saturación armónica")
@@ -4508,6 +4573,9 @@ def apply_mastering_chain(
         audio = harmonic_saturation(audio, drive=saturation_drive,
                                     mode=saturation_mode, mix=saturation_mix,
                                     oversample=ovs)
+    _stage_entry("saturacion", bool(saturation_drive > 0.0),
+                 drive=float(saturation_drive), mode=str(saturation_mode),
+                 mix=float(saturation_mix))
 
     # ── 10b. Advanced DSP: Maximizador de sonoridad polinomial (Inflator) ──
     if not adv_inflator_bypass and adv_inflator_drive > 0.0:
@@ -4546,6 +4614,12 @@ def apply_mastering_chain(
 
     if reverb_wet > 0.0 and not stereo_bypass:
         audio = reverb_simple(audio, sr, room_size=reverb_size, wet=reverb_wet)
+    # Una sola entrada para toda la sección 11 (enhancer/width + mb estéreo +
+    # reverb): son sub-ramas de la misma etapa de imagen estéreo.
+    _stereo_activo = bool(audio.shape[0] == 2 and not stereo_bypass and (
+        use_stereo_enhancer or stereo_width_amount != 1.0 or not mb_stereo_bypass or reverb_wet > 0.0))
+    _stage_entry("estereo", _stereo_activo, width=float(stereo_width_amount),
+                 reverb_wet=float(reverb_wet))
 
     # ── 12. Monofización de sub-graves dedicada (< 120 Hz por defecto,     ──
     # ── opcional, bypass por defecto). Va DESPUÉS de la imagen estéreo     ──
@@ -4555,6 +4629,8 @@ def apply_mastering_chain(
     _chain_progress(78, "Monofonizando sub-graves")
     if audio.shape[0] == 2 and low_end_mono_amount > 0.0 and not stereo_bypass:
         audio = low_end_mono_maker(audio, sr, freq=low_end_mono_freq, mono_amount=low_end_mono_amount)
+    _stage_entry("mono_sub", bool(audio.shape[0] == 2 and low_end_mono_amount > 0.0 and not stereo_bypass),
+                 freq_hz=float(low_end_mono_freq), amount=float(low_end_mono_amount))
 
     # ── 12b. Advanced DSP: Sintetizador de graves / fundamental fantasma ──
     if not adv_phantom_sub_bypass and adv_phantom_sub_mix > 0.0:
@@ -4595,6 +4671,8 @@ def apply_mastering_chain(
             pdr=glue_pdr, pdr_hold_ms=glue_pdr_hold_ms,
         )
         glue_meters.update({"bypass": False, "threshold_db": round(glue_threshold_db, 2)})
+    _stage_entry("glue", not glue_bypass, gr_db=glue_meters.get("gr_db"),
+                 threshold_db=glue_meters.get("threshold_db"), ratio=float(glue_ratio))
 
     # ---- SIN NORMALIZACIÓN ----
 
@@ -4610,6 +4688,8 @@ def apply_mastering_chain(
         audio, sr, ceiling=clipper_ceiling, mode=clipper_mode,
         drive_db=clipper_drive_db, bypass=clipper_bypass,
     )
+    _stage_entry("clipper", not clipper_bypass, ceiling=float(clipper_ceiling),
+                 drive_db=float(clipper_drive_db), clipped_pct=clipper_meters.get("clipped_pct"))
 
     # ── 14b. Advanced DSP: Compensación adaptativa curvas isosónicas (ISO 226) ──
     if not adv_iso_bypass and adv_iso_strength > 0.0:
@@ -4642,6 +4722,10 @@ def apply_mastering_chain(
     post_peak_db = float(20.0 * np.log10(np.max(np.abs(mono_post)) + 1e-9))
     if not limiter_bypass:
         limiter_meters["gr_db"] = round(min(0.0, post_peak_db - pre_peak_db), 2)
+    # gr_db del limitador recién existe acá (se deriva del peak pre/post);
+    # por eso la entrada "limitador" se appendea después del bloque 16.
+    _stage_entry("limitador", not limiter_bypass, gr_db=limiter_meters.get("gr_db"),
+                 ceiling_db=round(float(20.0 * np.log10(max(float(limiter_ceiling), 1e-9))), 2))
     post_lufs    = measure_lufs_integrated(audio, sr)
     post_corr    = stereo_correlation(audio)
 
@@ -4744,6 +4828,9 @@ def apply_mastering_chain(
             "iso": {"bypass": bool(adv_iso_bypass), "playback_phon": float(adv_iso_playback_phon), "strength": float(adv_iso_strength)},
         },
         "pre_limiter":  {"rms_db": round(pre_rms_db, 2),  "peak_db": round(pre_peak_db, 2)},
+        # Feature roadmap #20: reporte por etapa (tooltips "por que suena asi").
+        # Cap duro de 20 entradas — una por etapa principal, solo escalares.
+        "stage_report": stage_report[:20],
         "post_limiter": {
             "rms_db":             round(post_rms_db, 2),
             "peak_db":            round(post_peak_db, 2),

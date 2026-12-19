@@ -72,8 +72,10 @@ try:
         create_preview_router,
         create_projects_router,
         create_reference_library_router,
+        create_remaster_router,
         create_stems_router,
         create_streaming_router,
+        create_voice_router,
     )
     from .validation_utils import MAX_FILE_SIZE, coerce_ws_chain_params, validate_audio_file
 except ImportError:  # pragma: no cover - fallback for direct script execution
@@ -98,8 +100,10 @@ except ImportError:  # pragma: no cover - fallback for direct script execution
         create_preview_router,
         create_projects_router,
         create_reference_library_router,
+        create_remaster_router,
         create_stems_router,
         create_streaming_router,
+        create_voice_router,
     )
     from validation_utils import MAX_FILE_SIZE, coerce_ws_chain_params, validate_audio_file
 try:
@@ -1146,6 +1150,20 @@ app.include_router(create_analysis_router(
     logger=logger,
     current_user_dependency=get_current_user,
     audio_service=audio_service,
+))
+# Feature roadmap #14: modo voz hablada (GET /voice/preset).
+app.include_router(create_voice_router(
+    logger=logger,
+    current_user_dependency=get_current_user,
+))
+# Feature roadmap #15: remaster probe / análisis de masters viejos
+# (POST /remaster/probe → probe medido + propuesta heurística).
+app.include_router(create_remaster_router(
+    upload_dir=UPLOAD_DIR,
+    read_and_validate=read_and_validate,
+    validate_audio_file=validate_audio_file,
+    logger=logger,
+    current_user_dependency=get_current_user,
 ))
 app.include_router(create_ai_router(
     upload_dir=UPLOAD_DIR,
