@@ -80,7 +80,6 @@ const { signal } = controller;
 // ── MASTER (async con polling) ────────────────────────────────────────
 
 async function submitMasterJob(): Promise<void> {
-  await ensureCadenaFragment().catch(() => {});
   const state = requireState();
   const api = requireApi();
   ui().clearResults?.();
@@ -134,6 +133,7 @@ document.getElementById('btnMaster')?.addEventListener('click', () => {
   const paramsObj = collectMasterParamsObj();
   lg().params?.renderPreview?.(paramsObj, { onConfirm: submitMasterJob });
 }, { signal });
+
 document.getElementById('btnMasterAsync')?.addEventListener('click', () => {
   document.getElementById('btnMaster')?.click();
 }, { signal });
@@ -141,7 +141,6 @@ document.getElementById('btnMasterAsync')?.addEventListener('click', () => {
 // ── MASTER SYNC (descarga inmediata) ──────────────────────────────────
 
 async function submitMasterSync(): Promise<void> {
-  await ensureCadenaFragment().catch(() => {});
   const state = requireState();
   const api = requireApi();
   if (!state.selectedFile) {
@@ -192,6 +191,7 @@ document.getElementById('btnMasterSync')?.addEventListener('click', () => {
   const paramsObj = collectMasterParamsObj();
   lg().params?.renderPreview?.(paramsObj, { onConfirm: submitMasterSync, confirmLabel: 'Master (descarga)' });
 }, { signal });
+
 // ── AUTO-MASTERING IA ────────────────────────────────────────────────
 
 document.getElementById('btnAutoMaster')?.addEventListener('click', async () => {
@@ -236,10 +236,9 @@ document.getElementById('btnAutoMaster')?.addEventListener('click', async () => 
     window.aiAppendMessage?.(
       'assistant',
       `🤖 Auto-Mastering en marcha — la IA calculó los parámetros a medida de este track (no usó un preset fijo).\nPlataforma: ${platformLabel}` +
-        (d.source === 'fallback' ? `\n\nNota: parámetros de la heurística local — la IA (Gemini) no respondió.` : '') +
         (d.reasoning ? `\n\n${d.reasoning}` : '')
     );
-    const { platform: _p, reasoning: _r, source: _source, ...aiParams } = d as Record<string, string>;
+    const { platform: _p, reasoning: _r, ...aiParams } = d as Record<string, string>;
     if (Object.keys(aiParams).length) {
       lg().params?.renderPreview?.(aiParams, {
         readOnly: true,
@@ -299,30 +298,23 @@ document.getElementById('btnAiSuggest')?.addEventListener('click', async () => {
 
     const d = data.ai_decision || {};
     const platformLabel = d.platform ? d.platform : 'sin target específico';
-    const { platform: _p, reasoning: _r, source: aiSource, ...aiParams } = d as Record<string, string>;
-    let applied = 0;
-    if (Object.keys(aiParams).length) {
-      await ensureCadenaFragment().catch(() => {});
-      applied = window.applyPresetToUI?.(aiParams) ?? 0;
-    }
     window.aiAppendMessage?.(
       'assistant',
-      `🤖 Analicé el track y armé una propuesta de cadena a medida (no un preset fijo).\nPlataforma: ${platformLabel}` +
-        (applied
-          ? `\n\nCargué ${applied} parámetros en los controles — escuchá el preview, ajustá lo que quieras, y confirmá cuando estés conforme.`
-          : `\n\nLa IA calculó parámetros pero no se pudieron cargar en los controles (aplicados: 0).`) +
-        (aiSource === 'fallback' ? `\n\nNota: propuesta de la heurística local — la IA (Gemini) no respondió.` : '') +
+      `🤖 Analicé el track y armé una propuesta de cadena a medida (no un preset fijo).\nPlataforma: ${platformLabel}\n\nCargué los parámetros en los controles — escuchá el preview, ajustá lo que quieras, y confirmá cuando estés conforme.` +
         (d.reasoning ? `\n\n${d.reasoning}` : '')
     );
+
+    const { platform: _p, reasoning: _r, ...aiParams } = d as Record<string, string>;
     if (Object.keys(aiParams).length) {
-      if (applied) document.querySelectorAll('.preset-btn.active').forEach((b) => b.classList.remove('active'));
+      window.applyPresetToUI?.(aiParams);
+      document.querySelectorAll('.preset-btn.active').forEach((b) => b.classList.remove('active'));
       lg().params?.renderPreview?.(aiParams, {
         title: '🤖 Parámetros sugeridos por la IA — revisá y confirmá para masterizar',
         confirmLabel: '✅ Confirmar y masterizar',
         onConfirm: submitMasterJob,
       });
     }
-    showStatus(applied ? 'Parámetros cargados — revisá y confirmá cuando quieras' : 'Sugerencia recibida, sin aplicar a controles', applied ? 'done' : 'error');
+    showStatus('Parámetros cargados — revisá y confirmá cuando quieras', 'done');
   } catch (e) {
     window.aiHideTyping?.();
     window.aiAppendNote?.('Error al pedir la sugerencia de la IA: ' + (e as Error).message);
@@ -469,6 +461,7 @@ const JOB_POLL_MAX_FAILURES = 5;
 let masteringPollSeq = 0;
 let stemsPollSeq = 0;
 let stemsPollTimer: number | null = null;
+
 function pollStemsJob(jobId: string): void {
   const api = requireApi();
   const seq = ++stemsPollSeq;
@@ -477,6 +470,7 @@ function pollStemsJob(jobId: string): void {
   let pollFailures = 0;
   let timer: number | null = null;
   const startedAt = Date.now();
+
   function stopPoll(): void {
     const isCurrent = seq === stemsPollSeq;
     if (isCurrent) stemsPollSeq++;
@@ -484,6 +478,7 @@ function pollStemsJob(jobId: string): void {
     timer = null;
     if (isCurrent) stemsPollTimer = null;
   }
+
   function schedule(): void {
     if (seq !== stemsPollSeq) return;
     const delay = pollFailures === 0
@@ -492,6 +487,7 @@ function pollStemsJob(jobId: string): void {
     timer = window.setTimeout(() => { void tick(); }, delay);
     stemsPollTimer = timer;
   }
+
   async function tick(): Promise<void> {
     if (seq !== stemsPollSeq) return;
     if (Date.now() - startedAt >= JOB_POLL_DEADLINE_MS) {
@@ -537,6 +533,7 @@ function pollStemsJob(jobId: string): void {
       }
     }
   }
+
   schedule();
 }
 
@@ -601,11 +598,6 @@ function renderStemsPanel(stemAnalysis: Record<string, unknown>, jobId: string, 
 
 // ── Polling del master ────────────────────────────────────────────────
 
-// audit 2026-12: poller migrado a core/job-poller.ts. `state.masteringPollInterval`
-// (campo de PublicState en core/state.ts) sigue actualizándose vía onTimer —
-// grep 2026-12: ningún otro código del src lo lee, pero se mantiene fiel por
-// contrato de estado. Sin onGiveUp a propósito: el comportamiento original
-// detenía el polling en silencio tras 5 fallos (sin showStatus ni botones).
 function startPolling(jobId: string): void {
   const state = lg().state || ({} as NonNullable<ReturnType<typeof lg>['state']>);
   if (!state) return;
@@ -615,6 +607,7 @@ function startPolling(jobId: string): void {
   let pollFailures = 0;
   let timer: number | null = null;
   const startedAt = Date.now();
+
   function stopPoll(): void {
     const isCurrent = seq === masteringPollSeq;
     if (isCurrent) masteringPollSeq++;
@@ -622,6 +615,7 @@ function startPolling(jobId: string): void {
     timer = null;
     if (isCurrent) state.masteringPollInterval = null;
   }
+
   function schedule(): void {
     if (seq !== masteringPollSeq) return;
     const delay = pollFailures === 0
@@ -630,6 +624,7 @@ function startPolling(jobId: string): void {
     timer = window.setTimeout(() => { void tick(); }, delay);
     state.masteringPollInterval = timer;
   }
+
   async function tick(): Promise<void> {
     if (seq !== masteringPollSeq) return;
     if (Date.now() - startedAt >= JOB_POLL_DEADLINE_MS) {
@@ -653,6 +648,7 @@ function startPolling(jobId: string): void {
         chain_meters?: Record<string, unknown>;
         mix_advice_before?: Record<string, unknown>;
         mix_advice_after?: Record<string, unknown>;
+        error?: string;
       };
       if (data.status === 'queued') {
         showStatus('En cola…', 'queued', data.progress, data.stage);
@@ -670,6 +666,7 @@ function startPolling(jobId: string): void {
         state.downloadUrl = finalUrl;
         const btn = document.getElementById('btnDownload');
         if (btn) btn.style.display = 'block';
+
         // Recomendación LANDR-gap #5 (parte FE): panel de chequeo de entrega
         // con las métricas del master final — qué hace cada plataforma de
         // streaming con el loudness. Best-effort (si falla, no aparece).
@@ -680,6 +677,7 @@ function startPolling(jobId: string): void {
             void renderDeliveryCheck('deliveryCheckPanel', Number(aft.lufs), Number(tp), aft.lra ?? null);
           }
         }
+
         const abBtn = document.getElementById('btnAB') as HTMLButtonElement | null;
         if (abBtn && typeof window.setupABPlayer === 'function') {
           abBtn.style.display = 'block';
@@ -736,14 +734,13 @@ function startPolling(jobId: string): void {
         const publish = lg().metrics?.publish;
         if (data.chain_meters && typeof publish === 'function') {
           try {
-            (btn as HTMLButtonElement).disabled = true;
-            const dlUrl = state.downloadUrl || '';
-            const filename = state.downloadFilename || (state.activeJobType === 'reference' ? 'reference-master.wav' : 'mastered.wav');
-            await api.downloadAuthenticated(dlUrl + (window.currentTrackNameParam?.() || ''), { filename });
-          } catch (e) {
-            ui().showToast?.((e as Error).message || 'No se pudo descargar el master.', 'error');
-          } finally {
-            (btn as HTMLButtonElement).disabled = false;
+            publish({
+              ...(data.analysis_after || {}),
+              chain_meters: data.chain_meters,
+              output_lufs: data.analysis_after?.lufs,
+            }, { source: 'master-done' });
+          } catch (_) {
+            /* ignore */
           }
         }
         if (data.mix_advice_before) lg().reference?.renderAdvicePanel?.(data.mix_advice_before, 'Evaluación', '— Antes');
@@ -770,6 +767,7 @@ function startPolling(jobId: string): void {
       }
     }
   }
+
   schedule();
 }
 

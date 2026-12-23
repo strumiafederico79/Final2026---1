@@ -10,17 +10,16 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.background import BackgroundTask
 
 try:
     from .. import library
     from ..preview_contracts import PreviewRequest, PreviewSourceResponse
     from ..preview_service import PreviewRenderer, PreviewSnapshotError, _is_valid_source_id
-    from ..responses import SelfCleaningFileResponse
 except ImportError:  # pragma: no cover - direct uvicorn app:app execution
     import library
     from preview_contracts import PreviewRequest, PreviewSourceResponse
     from preview_service import PreviewRenderer, PreviewSnapshotError, _is_valid_source_id
-    from responses import SelfCleaningFileResponse
 
 
 def _write_bytes_to_path(path: str, data: bytes) -> None:
@@ -126,10 +125,7 @@ def create_preview_router(
             len(non_default), json.dumps(non_default, ensure_ascii=False, default=str),
         )
         try:
-            # FIX F7b: get_source lee el meta JSON de disco — fuera del
-            # event loop (mismo patrón que /preview/progress).
-            source_path, meta = await run_in_threadpool(
-                preview_renderer.get_source,
+            source_path, meta = preview_renderer.get_source(
                 payload.preview_source_id,
                 str(current_user["id"]),
             )
@@ -179,13 +175,7 @@ def create_preview_router(
             )
             if not os.path.exists(output_path):
                 raise HTTPException(500, "El Preview no fue generado")
-            # FIX F8: la BackgroundTask(remove_render) NO corría si el
-            # cliente se desconectaba a media descarga (uvicorn cancela la
-            # task de la respuesta) → render-*.wav huérfano hasta el TTL
-            # horario (máx 1 h, ~2 MB por preview interrumpido). Ahora el
-            # borrado va en un try/finally alrededor del streaming completo:
-            # corre en exito, error y disconnect.
-            response = SelfCleaningFileResponse(
+            response = FileResponse(
                 output_path,
                 media_type="audio/wav",
                 filename=f"lgmdm-preview-{meta['duration_sec']:.0f}s.wav",
@@ -194,6 +184,7 @@ def create_preview_router(
                     "X-Preview-Source-Id": payload.preview_source_id,
                     "Cache-Control": "no-store",
                 },
+                background=BackgroundTask(preview_renderer.remove_render, output_path),
             )
             succeeded = True
             return response
@@ -237,11 +228,10 @@ def create_preview_router(
         if not meta_path.exists():
             raise HTTPException(404, "Preview no encontrada")
         try:
-            meta, entry = await run_in_threadpool(
-                _load_payload, source_id, str(current_user["id"])
-            )
-        except PreviewSnapshotError:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             raise HTTPException(404, "Preview no encontrada") from None
+        entry = preview_renderer.get_progress(source_id)
         percent = float(entry.get("percent", 0))
         done = bool(entry.get("done", False))
         stage = str(entry.get("stage", ""))
@@ -272,9 +262,7 @@ def create_preview_router(
         try:
             # Reusa get_source solo para validar ownership (mismo chequeo que
             # ya hace render_preview) antes de exponer los meters de ese id.
-            # FIX F7b: la validación lee el meta JSON de disco → threadpool
-            # (antes bloqueaba el event loop en cada consulta de meters).
-            await run_in_threadpool(preview_renderer.get_source, source_id, str(current_user["id"]))
+            preview_renderer.get_source(source_id, str(current_user["id"]))
             meters = await run_in_threadpool(preview_renderer.get_meters, source_id)
         except PreviewSnapshotError as exc:
             raise HTTPException(404, str(exc)) from exc

@@ -62,6 +62,7 @@ interface ConsoleState {
   // min/max/step no podían reflejar siquiera el dominio real → triple estado
   // del mismo valor (slider + proxy + knob). Eliminados con su wiring.
 
+    function formatDb(v: number | string): string { return `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(1)} dB`; }
   function ceilingDb(v: number | string): number { return 20 * Math.log10(Math.max(0.01, Number(v))); }
 
       function toggleStage(stage: 'input' | 'comp' | 'stereo' | 'limiter') {
@@ -135,7 +136,7 @@ interface ConsoleState {
 
   function stopAllPlayback() {
     document.querySelectorAll('#previewAudioWrap audio, #mxrServerPreviewAudio').forEach((a) => {
-      try { (a as HTMLAudioElement).pause(); (a as HTMLAudioElement).currentTime = 0; } catch (_) { /* ignore — teardown/best-effort */ }
+      try { (a as HTMLAudioElement).pause(); (a as HTMLAudioElement).currentTime = 0; } catch (_) {}
     });
     LGMDM.previewController?.stop?.();
     // FIX C2: mixer.stopPreview doesn't exist (it's on mixerEngine or mixer.functions).
@@ -191,6 +192,7 @@ interface ConsoleState {
     const r = canvas.getBoundingClientRect();
     return { width: r.width, height: r.height };
   }
+
   // ── Tokens del tema para los painters (identidad "Consola grabada") ──────
   // BUGFIX ("se ven mal"): los 3 painters de la consola (scope, EQ chain,
   // analyzer + waterfall) dibujaban con la paleta glass vieja en hex crudo
@@ -231,6 +233,7 @@ interface ConsoleState {
     const nn = parseInt(m[1], 16);
     return [(nn >> 16) & 255, (nn >> 8) & 255, nn & 255];
   }
+
   function drawWaveform() {
     const canvas = byId<HTMLCanvasElement>('lgmdmWaveformCanvas'); if (!canvas) return;
     const rect = measureCanvas(canvas, 'lgmdmWaveformCanvas'); const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -493,6 +496,7 @@ interface ConsoleState {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const { width: W, height: H } = fitCanvas(canvas, rect.width, rect.height, dpr, 'css');
     const ctx = canvas.getContext('2d'); if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, rect.width, rect.height);
     const N = 256;
     // U-1: length-guarded reuse (N is constant 256; mirrors state.wfBuf L251-252).
@@ -678,7 +682,7 @@ interface ConsoleState {
       const glue = asRec(chain.glue) ?? asRec(_lastMetrics.glue_meters);
       const limiter = asRec(chain.limiter) ?? asRec(_lastMetrics.limiter_meters);
       const compGr = Number(comp.gr_db ?? _lastMetrics.comp_gr_db ?? 0);
-      const glueGr = Number(glue.gr_db ?? _lastMetrics.glue_gr_db ?? 0);
+      const glueGr = Number(glue.gr_db ?? 0);
       const limGr = Number(limiter.gr_db ?? _lastMetrics.limiter_gr_db ?? 0);
       const compGrEl = byId('consoleCompGr'); if (compGrEl) compGrEl.textContent = `GR ${(Number.isFinite(compGr)?compGr:0).toFixed(1)} dB`;
       const limGrEl = byId('consoleLimiterGr'); if (limGrEl) limGrEl.textContent = `GR ${(Number.isFinite(limGr)?limGr:0).toFixed(1)} dB`;
@@ -703,21 +707,10 @@ interface ConsoleState {
     }, 350);
   }
 
-  function wireMirrors(): void {
-    mirror(refs.input[0], refs.input[1]); mirror(refs.compThreshold[0], refs.compThreshold[1]); mirror(refs.compRatio[0], refs.compRatio[1]); mirror(refs.stereo[0], refs.stereo[1]); mirror(refs.limiter[0], refs.limiter[1]);
-  }
-  window.addEventListener('lgmdm:cadena-injected', () => {
-    wireMirrors();
-    updateReadouts();
-    updateStageCards();
-    drawEqChainResponse();
-  }, { once: true });
-
   let wired = false;
   function wire(){
     if (wired) return;
     wired = true;
-    wireMirrors();
     const _waveformCanvas = byId<HTMLCanvasElement>('lgmdmWaveformCanvas');
     if (_waveformCanvas && typeof window.setupCanvasResize === 'function') {
       state._waveformCleanup = window.setupCanvasResize(_waveformCanvas, () => drawWaveform());

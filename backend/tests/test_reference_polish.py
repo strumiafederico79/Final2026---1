@@ -125,7 +125,9 @@ def test_pipeline_exposes_tonal_polish_report(tmp_path, monkeypatch):
     El proceso escribe en `processed/` relativo al CWD; se corre desde un
     tmpdir para no tocar el directorio runtime real del repo."""
     import os
+
     import soundfile as sf
+
     from mastering import process_audio_with_reference
 
     monkeypatch.chdir(tmp_path)

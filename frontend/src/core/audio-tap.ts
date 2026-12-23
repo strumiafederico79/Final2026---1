@@ -28,11 +28,12 @@ interface AudioTap {
   mediaSource: MediaElementAudioSourceNode | null;
   sourceType: 'custom-node' | 'ab-node' | 'mixer' | 'media-element' | null;
   sourceEl: HTMLAudioElement | null;
-  // Eager (lo consume el master console, siempre visible).
-  analyserWaterfall: AnalyserNode | null;
-  // Rama de la suite premium — lazy, ver ensurePremiumBranch().
+  analyserL: AnalyserNode | null;
+  analyserR: AnalyserNode | null;
   analyserGonioL: AnalyserNode | null;
   analyserGonioR: AnalyserNode | null;
+  analyserWaterfall: AnalyserNode | null;
+  analyserAurora: AnalyserNode | null;
   bandAnalysers: AnalyserNode[][];
   bandFilters: BiquadFilterNode[][];
   ready: boolean;
@@ -43,8 +44,8 @@ interface AudioTap {
 const tap: AudioTap = {
   ctx: null, source: null, splitter: null, masterOut: null,
   mediaSource: null, sourceType: null, sourceEl: null,
-  analyserWaterfall: null,
-  analyserGonioL: null, analyserGonioR: null,
+  analyserL: null, analyserR: null, analyserGonioL: null, analyserGonioR: null,
+  analyserWaterfall: null, analyserAurora: null,
   bandAnalysers: [], bandFilters: [], ready: false,
 };
 
@@ -123,9 +124,9 @@ export function ensureAudioTap(candidate?: AudioNode | HTMLAudioElement): AudioT
   if (!source) return null;
 
   // U-3: forzar 2 canales antes del splitter. Sin esto, una fuente mono
-  // alimenta solo el canal 0 y el analyser del canal 1 (goniómetro R) ve
-  // silencio -> imagen "hard-left" falsa. Web Audio upmixea mono->stereo con
-  // channelCount=2 + channelCountMode='explicit'.
+  // alimenta solo el canal 0 y analyserR (canal 1) ve silencio -> imagen
+  // "hard-left" falsa. Web Audio upmixea mono->stereo con channelCount=2 +
+  // channelCountMode='explicit'.
   try {
     source.channelCount = 2;
     source.channelCountMode = 'explicit';
@@ -176,12 +177,14 @@ export function ensureAudioTap(candidate?: AudioNode | HTMLAudioElement): AudioT
   analyserWaterfall.minDecibels = -90;
   analyserWaterfall.maxDecibels = 0;
   try { splitter.connect(analyserWaterfall, 0); } catch { /* ignore */ }
+
   const analyserAurora = ctx.createAnalyser();
   analyserAurora.fftSize = 2048;
   analyserAurora.smoothingTimeConstant = 0.78;
   analyserAurora.minDecibels = -90;
   analyserAurora.maxDecibels = 0;
   try { splitter.connect(analyserAurora, 0); } catch { /* ignore */ }
+
   const bandAnalysers: AnalyserNode[][] = [];
   const bandFilters: BiquadFilterNode[][] = [];
   for (const spec of BAND_SPECS) {
@@ -220,6 +223,7 @@ export function ensureAudioTap(candidate?: AudioNode | HTMLAudioElement): AudioT
     bandAnalysers, bandFilters,
     ready: true,
   });
+
   const lgState = lgmdm().state ?? (lgmdm().state = {} as NonNullable<ReturnType<typeof lgmdm>['state']>);
   lgState.audio = lgState.audio || {};
   lgState.audio.tap = tap;
@@ -229,9 +233,12 @@ export function ensureAudioTap(candidate?: AudioNode | HTMLAudioElement): AudioT
 export function teardownAudioTap(): void {
   if (!tap.ready) return;
   safeDisconnect(tap.splitter);
+  safeDisconnect(tap.analyserL);
+  safeDisconnect(tap.analyserR);
   safeDisconnect(tap.analyserGonioL);
   safeDisconnect(tap.analyserGonioR);
   safeDisconnect(tap.analyserWaterfall);
+  safeDisconnect(tap.analyserAurora);
   tap.bandAnalysers.forEach((pair) => pair.forEach(safeDisconnect));
   tap.bandFilters.forEach((pair) => pair.forEach(safeDisconnect));
   if (tap.sourceType === 'media-element') {
@@ -241,8 +248,8 @@ export function teardownAudioTap(): void {
   Object.assign(tap, {
     ready: false, ctx: null, source: null, splitter: null, masterOut: null,
     mediaSource: null, sourceType: null, sourceEl: null,
-    analyserGonioL: null, analyserGonioR: null,
-    analyserWaterfall: null,
+    analyserL: null, analyserR: null, analyserGonioL: null, analyserGonioR: null,
+    analyserWaterfall: null, analyserAurora: null,
     bandAnalysers: [], bandFilters: [],
   });
   const lgState = lgmdm().state;
@@ -255,7 +262,6 @@ export function getTap(): AudioTap {
 
 export const audioTap = Object.freeze({
   ensure: ensureAudioTap,
-  ensurePremiumBranch,
   teardown: teardownAudioTap,
   bandSpecs: BAND_SPECS,
   getTap,

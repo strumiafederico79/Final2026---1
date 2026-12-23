@@ -13,7 +13,6 @@ os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 import hashlib
 import json
 import logging
-import threading
 import multiprocessing as mp
 import re
 import shutil
@@ -28,18 +27,11 @@ import librosa
 import numpy as np
 import soundfile as sf
 
-# NOTA (auditoría real-time 2026-12, hallazgo 1): antes este bloque seteaba
-# NUMBA_DISABLE_JIT=1/LGMDM_DISABLE_NUMBA=1 en cada child del preview, con el
-# resultado de que los kernels numba (envolventes/GR/limiter/dither) caían al
-# fallback per-sample de Python puro a 4x oversampling — ~10-100x más lento
-# (el propio mastering.py:301-304 los declara "inutilizables" sin numba).
-# La justificación original ("segfault por extensión numba incompatible") no
-# correspondía: el segfault -11 histórico era el `import torch` a nivel de
-# módulo, que ya se reemplazó por lazy-import (ver mastering.py:311-322).
-# Verificado el 2026-12-19: child spawn + 3 renders consecutivos con numba
-# habilitado → estables (test-numba-spawn.py). Si un deployment específico
-# volviera a crashear, se deshabilita con LGMDM_DISABLE_NUMBA=1 en el env del
-# PADRE (el child lo hereda y mastering.py lo lee para fijar HAS_NUMBA=False).
+# Preview workers must not initialize Numba's native JIT on Python versions
+# where its compiled extension may be incompatible with the host runtime.
+if mp.current_process().name != "MainProcess":
+    os.environ.setdefault("NUMBA_DISABLE_JIT", "1")
+    os.environ.setdefault("LGMDM_DISABLE_NUMBA", "1")
 
 
 _log = logging.getLogger("lgmdm.preview_service")
@@ -48,28 +40,11 @@ SOURCE_ID_PATTERN = re.compile(r"^[a-f0-9]{16,128}$")
 
 
 def _safe_version(module_name: str) -> str:
-    """Versión del paquete SIN importarlo.
-
-    PERF (auditoría real-time 2026-12, hallazgo 2): antes esto hacía
-    ``__import__(module_name)`` — en el log de boot del child de preview
-    significaba un import COMPLETO de torch (carga de .so, ~1-3 s y cientos
-    de MB de RAM) por cada render, solo para imprimir la versión.
-    ``find_spec`` + ``importlib.metadata`` solo leen metadatos: cero carga
-    de código nativo. Si el nombre de import no coincide con el nombre de
-    distribución (no es el caso de numpy/scipy/numba/torch), devuelve "?"."""
     try:
-        import importlib.util
-
-        if importlib.util.find_spec(module_name) is None:
-            return "absent"
+        module = __import__(module_name)
     except Exception as exc:  # noqa: BLE001
         return f"absent({type(exc).__name__})"
-    try:
-        from importlib import metadata
-
-        return metadata.version(module_name)
-    except Exception:  # noqa: BLE001
-        return "?"
+    return getattr(module, "__version__", "?")
 
 
 def _is_valid_source_id(source_id: str) -> bool:
@@ -113,195 +88,6 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-# ─── Pool de workers persistentes para renders de preview ─────────────────────
-# PERF (auditoría real-time 2026-12, hallazgo 3): antes CADA render spawneaba
-# un proceso nuevo que re-importaba el stack completo (numpy/scipy/librosa/
-# numba/soundfile + mastering) desde cero — 2-6 s de cold import por preview,
-# además del JIT-cold de numba. El aislamiento por spawn se MANTIENE (un
-# segfault de SciPy/numba/torch mata solo al worker, no al servidor; ver
-# preview_service.py:212-230), pero el spawn se paga una vez por worker, no
-# por render. Los workers son daemon y se recréan solos si mueren.
-
-class _PoolWorker:
-    __slots__ = ("proc", "task_q", "alive")
-
-    def __init__(self) -> None:
-        self.proc: Optional[mp.Process] = None
-        self.task_q: Optional[mp.SimpleQueue] = None
-        self.alive = False
-
-
-def _pool_worker_main(task_q: "mp.SimpleQueue") -> None:
-    """Loop de un worker de preview: recibe tasks por SU cola dedicada
-    (solo este worker la lee → no hay ventana de pérdida de task) y
-    devuelve el resultado por un Pipe efímero por task."""
-    import faulthandler
-    import logging
-    import sys
-
-    faulthandler.enable()
-    logger = logging.getLogger("lgmdm.preview")
-    logger.setLevel(logging.INFO)
-    if not logger.handlers:
-        try:
-            handler = logging.FileHandler(
-                os.environ.get("LGMDM_PREVIEW_LOG", "/tmp/lgmdm-preview.log"),
-                encoding="utf-8",
-            )
-            handler.setFormatter(logging.Formatter("%(asctime)s [%(process)d] %(levelname)s %(message)s"))
-            logger.addHandler(handler)
-        except OSError:
-            pass
-    logger.info(
-        "preview POOL worker boot pid=%d python=%s numpy=%s scipy=%s numba=%s torch=%s",
-        os.getpid(),
-        sys.version.split()[0],
-        _safe_version("numpy"),
-        _safe_version("scipy"),
-        _safe_version("numba"),
-        _safe_version("torch"),
-    )
-
-    # Los imports pesados se pagan UNA VEZ acá (el fix de fondo del
-    # hallazgo 3), no por cada render.
-    try:
-        from backend import mastering as _mastering_mod
-    except ImportError:  # pragma: no cover - ejecución directa desde backend/
-        import mastering as _mastering_mod
-
-    # Prewarm del JIT de numba (~1.2 s medidos): el primer llamado a cada
-    # kernel lo compila; hacerlo acá en vez de en medio del primer render.
-    try:
-        if getattr(_mastering_mod, "HAS_NUMBA", False):
-            _x = np.random.rand(1024).astype(np.float64)
-            _mastering_mod._smooth_envelope_numba(_x, 0.5, 0.9)
-            _mastering_mod._smooth_envelope_pdr_numba(_x, 0.5, 0.9, 0.8, 0.95)
-            _mastering_mod._compute_gain_reduction_numba(_x * 30.0, -18.0, 4.0)
-            _mastering_mod._limiter_gain_numba(_x, 0.999, 1.0)
-            _mastering_mod._noise_shape_filter_numba(
-                _x, np.array([1.0, 0.5, -0.25]), 16.0, np.random.rand(1024).astype(np.float64)
-            )
-    except Exception:  # pragma: no cover - prewarm nunca debe tumbar el worker
-        pass
-
-    while True:
-        task = task_q.get()
-        if task is None:  # poison pill (shutdown)
-            return
-        conn: Optional[mp.connection.Connection] = task.get("result_conn")
-        try:
-            PreviewRenderer._render_worker(
-                task["source_path"], task["output_path"], task["meters_path"],
-                task["params"], task["duration_sec"], task["progress_dict"],
-                task["source_id"],
-            )
-            payload = {"ok": True}
-        except BaseException as exc:  # noqa: BLE001 - se reporta vía pipe
-            payload = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-        if conn is not None:
-            try:
-                conn.send(payload)
-            except Exception:
-                pass
-            try:
-                conn.close()
-            except Exception:
-                pass
-
-
-class _PreviewWorkerPool:
-    """Pool de N workers `spawn` persistentes para renders de preview.
-
-    Cada worker tiene su propia cola SimpleQueue (el parent elige un worker
-    idle y le manda el task ahí — ningún otro worker puede robarlo) y el
-    resultado de vuelta via Pipe efímero por task. Si un worker muere
-    (segfault nativo, cancelación con kill) se marca dead y el siguiente
-    acquire() respawnea uno; el servidor nunca queda sin workers.
-    """
-
-    def __init__(self, max_workers: int = 2) -> None:
-        self._max_workers = max(1, int(max_workers))
-        self._workers: list[_PoolWorker] = []
-        self._idle: list[_PoolWorker] = []
-        self._guard = threading.Lock()
-
-    def _spawn(self) -> _PoolWorker:
-        worker = _PoolWorker()
-        worker.task_q = mp.SimpleQueue()
-        worker.proc = mp.get_context("spawn").Process(
-            target=_pool_worker_main,
-            args=(worker.task_q,),
-            daemon=True,
-            name=f"lgmdm-preview-worker-{len(self._workers)}",
-        )
-        worker.proc.start()
-        worker.alive = True
-        self._workers.append(worker)
-        self._idle.append(worker)
-        return worker
-
-    def _reap(self) -> None:
-        """Marca dead y descarta (de la lista idle) workers que murieron."""
-        for w in list(self._idle):
-            if w.proc is None or not w.proc.is_alive():
-                w.alive = False
-                self._idle.remove(w)
-
-    def _alive_count(self) -> int:
-        return sum(1 for w in self._workers if w.proc is not None and w.proc.is_alive())
-
-    def acquire(self) -> Optional[_PoolWorker]:
-        """Devuelve un worker idle (respawn si hace falta) o None si todos
-        los disponibles están ocupados."""
-        with self._guard:
-            self._reap()
-            if self._idle:
-                return self._idle.pop(0)
-            if self._alive_count() < self._max_workers:
-                return self._spawn()
-            return None
-
-    def release(self, worker: _PoolWorker) -> None:
-        with self._guard:
-            if worker.proc is not None and worker.proc.is_alive():
-                worker.alive = True
-                self._idle.append(worker)
-            else:
-                worker.alive = False
-
-    def kill(self, worker: _PoolWorker) -> None:
-        """Mata un worker (cancelación de render): el render muere con él."""
-        with self._guard:
-            if worker in self._idle:
-                self._idle.remove(worker)
-            worker.alive = False
-        if worker.proc is not None and worker.proc.is_alive():
-            worker.proc.terminate()
-            worker.proc.join(timeout=5)
-            if worker.proc.is_alive():
-                worker.proc.kill()
-                worker.proc.join(timeout=2)
-
-    def shutdown(self) -> None:
-        """Poison pill + kill de seguridad. Idempotente."""
-        with self._guard:
-            workers = list(self._workers)
-            self._workers.clear()
-            self._idle.clear()
-        for w in workers:
-            try:
-                if w.task_q is not None:
-                    w.task_q.put(None)
-            except Exception:
-                pass
-            if w.proc is not None and w.proc.is_alive():
-                w.proc.join(timeout=5)
-                if w.proc.is_alive():
-                    w.proc.kill()
-                    w.proc.join(timeout=2)
-            w.alive = False
-
-
 class PreviewRenderer:
     """Owns immutable 25-second preview sources and cancellable renders."""
 
@@ -333,6 +119,7 @@ class PreviewRenderer:
                 lock = threading.Lock()
                 self._source_locks[source_id] = lock
             return lock
+
     def shutdown(self) -> None:
         """Cierre simétrico al apagar: manager de progreso y locks por source."""
         with self._source_locks_guard:
@@ -346,14 +133,8 @@ class PreviewRenderer:
 
     def cleanup(self) -> None:
         cutoff = time.time() - self.ttl_sec
-        # FIX F9: proteger los snapshot de renders en curso del barrido TTL
-        # (los source_id son hex de 32 chars: el substring match es seguro).
-        with self._active_renders_guard:
-            protected = set(self._active_renders)
         for path in list(self.snapshots_dir.glob("*")) + list(self.renders_dir.glob("*")):
             try:
-                if any(sid in path.name for sid in protected):
-                    continue
                 if path.stat().st_mtime < cutoff:
                     if path.is_dir():
                         shutil.rmtree(path, ignore_errors=True)
@@ -610,114 +391,61 @@ class PreviewRenderer:
         source_id = Path(source_path).stem
         output_path = str(self.renders_dir / f"render-{uuid.uuid4().hex}.wav")
         meters_path = str(self._meters_path(source_id))
-        pool = self._get_pool()
-
-        # FIX F9: registrar el render en curso ANTES de esperar un worker,
-        # para que el TTL cleanup no le baje el snapshot a mitad de cola.
-        with self._active_renders_guard:
-            self._active_renders.add(source_id)
-        worker: Optional[_PoolWorker] = None
-        released = False
-        parent_conn: Optional[mp.connection.Connection] = None
-        deadline = time.time() + 120.0  # tope de espera por un worker libre
-        worker = pool.acquire()
-        while worker is None:
-            if cancel_check is not None and cancel_check():
-                raise InterruptedError("Render de Preview cancelado")
-            if time.time() > deadline:
-                raise RuntimeError("Render de Preview: sin workers disponibles (timeout)")
-            time.sleep(0.20)
-            worker = pool.acquire()
-        assert worker is not None
-
-        parent_conn, child_conn = mp.Pipe(duplex=False)
-        task = {
-            "source_path": source_path,
-            "output_path": output_path,
-            "meters_path": meters_path,
-            "params": params,
-            "duration_sec": self.duration_sec,
-            "progress_dict": self._progress,
-            "source_id": source_id,
-            "result_conn": child_conn,
-        }
+        ctx = mp.get_context("spawn")
+        process = ctx.Process(
+            target=self._render_worker,
+            args=(source_path, output_path, meters_path, params, self.duration_sec,
+                  self._progress, source_id),
+            daemon=True,
+        )
+        process.start()
         try:
-            worker.task_q.put(task)
-            while True:
-                if parent_conn.poll(0.20):
-                    payload = parent_conn.recv()
-                    parent_conn.close()
-                    parent_conn = None
-                    pool.release(worker)
-                    released = True
-                    if not payload.get("ok"):
-                        raise RuntimeError(
-                            f"Render de Preview falló: {payload.get('error', 'error desconocido')}"
-                        )
-                    break
-                if worker.proc is None or not worker.proc.is_alive():
-                    # El worker murió sin enviar resultado (segfault nativo o
-                    # kill externo): se decodifica la señal igual que el spawn
-                    # original, y el pool respawnea un worker para el
-                    # siguiente render.
-                    exitcode = worker.proc.exitcode if worker.proc is not None else None
-                    pool.kill(worker)
-                    if exitcode is not None and exitcode < 0:
-                        try:
-                            signal_name = signal.Signals(-exitcode).name
-                        except ValueError:
-                            signal_name = f"SIG{-exitcode}"
-                        raise RuntimeError(
-                            f"Render de Preview terminó por señal {signal_name} "
-                            f"(exitcode {exitcode})"
-                        )
-                    raise RuntimeError(
-                        f"Render de Preview: el worker murió sin resultado (exitcode {exitcode})"
-                    )
+            while process.is_alive():
                 if cancel_check is not None and cancel_check():
-                    pool.kill(worker)
-                    parent_conn.close()
-                    parent_conn = None
-                    self._set_progress_terminal(source_id, "Cancelado")
-                    if os.path.exists(output_path):
-                        os.remove(output_path)
+                    process.terminate()
+                    process.join(timeout=5)
+                    if process.is_alive():
+                        process.kill()
+                        process.join(timeout=2)
                     raise InterruptedError("Render de Preview cancelado")
+                time.sleep(0.20)
+            process.join(timeout=1)
+            if process.exitcode != 0:
+                if process.exitcode < 0:
+                    try:
+                        signal_name = signal.Signals(-process.exitcode).name
+                    except ValueError:
+                        signal_name = f"SIG{-process.exitcode}"
+                    raise RuntimeError(
+                        f"Render de Preview terminó por señal {signal_name} "
+                        f"(exitcode {process.exitcode})"
+                    )
+                raise RuntimeError(f"Render de Preview finalizar con código {process.exitcode}")
             if not os.path.exists(output_path):
                 raise RuntimeError("Render de Preview finalizar sin archivo de salida")
-            # FIX F7: render completo → la respuesta (WAV) va en este mismo
-            # request; liberar la entrada del dict del Manager (antes
-            # quedaba para siempre: 1 entrada por snapshot único).
-            try:
-                self._progress.pop(source_id, None)
-            except Exception:
-                pass
             return output_path
         except InterruptedError:
-            # El kill del worker ya se hizo en el branch de cancelación;
-            # esto cubre el cancel en la espera de un worker libre.
-            self._set_progress_terminal(source_id, "Cancelado")
+            self._progress[source_id] = {"percent": 0, "stage": "Cancelado", "done": True}
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=3)
+                if process.is_alive():
+                    process.kill()
+                    process.join(timeout=2)
             if os.path.exists(output_path):
                 os.remove(output_path)
             raise
         except BaseException:
-            # FIX F7: estado terminal con LRU cap (el FE puede polllear
-            # /preview/progress tras el 500/499 y ver el estado real).
-            self._set_progress_terminal(source_id, "Error")
-            if not released and worker is not None:
-                pool.kill(worker)
-            if parent_conn is not None:
-                try:
-                    parent_conn.close()
-                except Exception:
-                    pass
+            self._progress[source_id] = {"percent": 0, "stage": "Error", "done": True}
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=3)
+                if process.is_alive():
+                    process.kill()
+                    process.join(timeout=2)
             if os.path.exists(output_path):
                 os.remove(output_path)
             raise
-        finally:
-            # FIX F9: el render ya no está en curso — el TTL puede volver a
-            # barrer su snapshot.
-            with self._active_renders_guard:
-                self._active_renders.discard(source_id)
 
     def get_meters(self, source_id: str) -> dict[str, Any]:
         if not _is_valid_source_id(source_id):
@@ -727,37 +455,6 @@ class PreviewRenderer:
             raise PreviewSnapshotError("Todavía no hay telemetría de GR para este snapshot")
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def _set_progress_terminal(self, source_id: str, stage: str) -> None:
-        """FIX F7: escribe un estado terminal de progreso (Cancelado/Error)
-        con marca de tiempo y aplica el tope LRU del dict del Manager."""
-        entry = {"percent": 0, "stage": stage, "done": True, "ts": time.time()}
-        try:
-            self._progress[source_id] = entry
-            self._enforce_progress_cap()
-        except Exception:
-            # El dict es un proxy de mp.Manager: si el Manager ya murió no
-            # debe tirar abajo el teardown del render.
-            pass
-
-    def _enforce_progress_cap(self) -> None:
-        """FIX F7: si el dict del Manager superó el tope, expulsa las
-        entradas terminales más viejas (por `ts`). Solo se toca terminales:
-        una entrada en curso es la que un cliente está pollleando."""
-        try:
-            if len(self._progress) <= self._progress_max_entries:
-                return
-            entries = list(self._progress.items())
-            terminal = [
-                (jid, entry) for jid, entry in entries
-                if isinstance(entry, dict) and entry.get("done")
-            ]
-            terminal.sort(key=lambda kv: float((kv[1] or {}).get("ts") or 0))
-            excess = len(self._progress) - self._progress_max_entries
-            for jid, _entry in terminal[:excess]:
-                self._progress.pop(jid, None)
-        except Exception:
-            pass
-
     def get_progress(self, source_id: str) -> dict[str, Any]:
         """Estado más reciente reportado por el proceso de render para este
         source_id. Devuelve un estado neutro si todavía no arrancó a
@@ -765,9 +462,6 @@ class PreviewRenderer:
         no hay nada corriendo para ese id."""
         if not _is_valid_source_id(source_id):
             raise PreviewSnapshotError("Identificador de snapshot inválido")
-        # FIX F7: el poll de /preview/progress es el path más usado; aprovechar
-        # la lectura (ya es 1 round-trip IPC) para aplicar el tope LRU.
-        self._enforce_progress_cap()
         entry = self._progress.get(source_id)
         if not entry:
             return {"percent": 0, "stage": "Iniciando render...", "done": False}

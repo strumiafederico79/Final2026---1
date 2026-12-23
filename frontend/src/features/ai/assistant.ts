@@ -1,5 +1,7 @@
 import { lg } from '../../core/lgmdm';
 import { formatParamValue } from './param-format';
+import { playSound } from '../../core/sound';
+import { ensureCadenaFragment } from '../workspace/cadena-fragment';
 export { formatParamValue };
 // features/ai/assistant.ts — Asistente de IA (estilo LANDR AI).
 //
@@ -153,7 +155,7 @@ function aiAppendSuggestionCard(suggestedParams: Record<string, unknown>, summar
   list.className = 'ai-suggestion-card-list';
   Object.entries(suggestedParams).forEach(([key, value]) => {
     const li = document.createElement('li');
-    const label = PARAM_LABELS[key] || key;
+    const label = paramLabel(key);
     let valueText: string;
     if (typeof value === 'boolean') valueText = value ? 'activado' : 'desactivado';
     else if (typeof value === 'string') valueText = value;
@@ -184,7 +186,9 @@ function aiAppendSuggestionCard(suggestedParams: Record<string, unknown>, summar
   applyBtn.className = 'ai-suggestion-apply-btn';
   applyBtn.type = 'button';
   applyBtn.textContent = 'Confirmar cambios';
-  applyBtn.addEventListener('click', () => {
+  applyBtn.addEventListener('click', async () => {
+    // Cadena lazy: aplicar parámetros requiere el fragmento inyectado.
+    await ensureCadenaFragment().catch(() => {});
     // BUGFIX (ai-person-in-charge): antes se pintaba "✓ Aplicado" y se
     // deshabilitaban los botones aunque NO se hubiera aplicado nada (claves
     // desconocidas → applyPresetToUI devolvía 0) y la edición no era
@@ -272,8 +276,6 @@ function aiRenderSuggestions(): void {
 }
 
 async function aiCheckStatus(): Promise<void> {
-  const api = lgApi();
-  if (!api) return;
   try {
     const api = lgApi();
     const res = await api.client.get(`${api.apiBase()}/ai/status`);
@@ -281,7 +283,7 @@ async function aiCheckStatus(): Promise<void> {
     aiAvailable = Boolean(data.available);
     const statusEl = aiRequired('aiStatusLine', '11-ai-assistant-ux:status');
     statusEl.textContent = aiAvailable
-      ? (lg().state?.lastAnalysisData ? 'Analizando tu track' : 'Listo para ayudarte')
+      ? (lg().state?.lastAnalysisData ? 'Contexto del track cargado' : 'Listo para ayudarte')
       : 'No configurado';
     (aiRequired('aiSend', '11-ai-assistant-ux:status') as HTMLButtonElement).disabled = !aiAvailable;
     if (!aiAvailable) {
@@ -294,7 +296,7 @@ async function aiCheckStatus(): Promise<void> {
       statusEl.textContent = 'Heurística local (Gemini no responde)';
       aiAppendNote(`⚠ ${data.reason}`);
     }
-  } catch (e) {
+  } catch {
     aiAvailable = false;
     aiRequired('aiStatusLine', '11-ai-assistant-ux:status').textContent = 'Sin conexión al backend';
     (aiRequired('aiSend', '11-ai-assistant-ux:status') as HTMLButtonElement).disabled = true;
@@ -302,9 +304,11 @@ async function aiCheckStatus(): Promise<void> {
   }
 }
 
-async function aiSendMessage(): Promise<void> {
-  const api = lgApi();
-  if (!api) return;
+// Tope del historial que viaja al backend: el contexto no crece sin límite
+// (cada mensaje se re-manda entero en cada request).
+const AI_HISTORY_MAX = 20;
+
+async function aiSendMessage(echoUser = true): Promise<void> {
   const input = aiRequired('aiInput', '11-ai-assistant-ux:send') as HTMLTextAreaElement;
   const send = aiRequired('aiSend', '11-ai-assistant-ux:send') as HTMLButtonElement;
   const suggestions = aiRequired('aiSuggestions', '11-ai-assistant-ux:send');
@@ -312,7 +316,9 @@ async function aiSendMessage(): Promise<void> {
   if (!msg || send.disabled) return;
   input.value = '';
   input.style.height = 'auto';
-  aiAppendMessage('user', msg);
+  // echoUser=false en el reintento: la burbuja del usuario ya está en pantalla
+  // (antes cada reintento la duplicaba).
+  if (echoUser) aiAppendMessage('user', msg);
   suggestions.replaceChildren();
   aiShowTyping();
   send.disabled = true;
@@ -344,14 +350,14 @@ async function aiSendMessage(): Promise<void> {
     }
     const data = await res.json() as { reply: string; suggested_params?: Record<string, unknown>; suggestion_summary?: string; suggestion_explanation?: string; source?: string };
     aiAppendMessage('assistant', data.reply);
-    if (data.source === 'fallback') {
-      aiAppendNote('Sugerencia local (heurística) — la IA no respondió; verificá GEMINI_API_KEY/modelo en el backend.');
-    }
     if (data.suggested_params && Object.keys(data.suggested_params).length) {
       aiAppendSuggestionCard(data.suggested_params, data.suggestion_summary, data.suggestion_explanation, data.source);
     }
     aiChatHistory.push({ role: 'user', content: msg });
     aiChatHistory.push({ role: 'assistant', content: data.reply });
+    if (aiChatHistory.length > AI_HISTORY_MAX) {
+      aiChatHistory = aiChatHistory.slice(-AI_HISTORY_MAX);
+    }
   } catch (e) {
     aiHideTyping();
     console.debug('Error en /ai/chat:', e);
@@ -367,7 +373,7 @@ async function aiSendMessage(): Promise<void> {
     btnEl.addEventListener('click', () => {
       input.value = msg;
       retryDiv.remove();
-      void aiSendMessage();
+      void aiSendMessage(false);
     });
     retryDiv.appendChild(btnEl);
     wrap.appendChild(retryDiv);
@@ -504,13 +510,12 @@ existingAnalysis.request = async function request(): Promise<{ analysis?: Record
     return null;
   }
   const api = lgApi();
-  if (!api) throw new Error('API bridge no inicializada');
   const fd = new FormData();
   fd.append('file', file);
   const libId = lg().state?._previewLibraryId;
   if (libId) fd.append('library_id', libId);
   try {
-    const res = await api.client.post('/analysis', { body: fd });
+    const res = await api.client.post(`${api.apiBase()}/analysis`, { body: fd });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // FIX 5: POST /analysis devuelve el análisis CRUDO (sin wrapper
     // `analysis` — así lo consumen analysis/view.ts y premium-suite.ts).
@@ -544,9 +549,6 @@ Object.assign(globalThis, {
   aiRenderSuggestions,
   aiAppendSuggestionCard,
 });
-
-// HMR idempotency
-(wLGMDM as Record<string, unknown>).aiAssistantBound = true;
 
 // Cleanup en beforeunload
 window.addEventListener('beforeunload', () => controller.abort(), { once: true });

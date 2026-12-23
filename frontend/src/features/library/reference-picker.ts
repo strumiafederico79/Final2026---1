@@ -1,7 +1,7 @@
 import { lgmdm } from '../../core/lgmdm';
 // reference-picker.ts — reference library picker
 
-import { apiFetch, client, hasSessionUser } from '../../core/api';
+import { apiFetch, apiUrl, client, hasSessionUser } from '../../core/api';
 import type { ApiError } from '../../core/api';
 import { escapeHtml } from '../../core/ui';
 import { openModal, closeModal } from '../../core/modal-helper';
@@ -127,7 +127,7 @@ function _renderEmptyState(): void {
 
 async function _rescan(): Promise<void> {
   try {
-    await client.post('/reference-library/rescan');
+    await client.post(apiUrl('/reference-library/rescan'));
     await loadReferenceLibrary();
   } catch (e) {
     if (_statusEl) _statusEl.textContent = 'Error: ' + (e instanceof Error ? e.message : String(e));

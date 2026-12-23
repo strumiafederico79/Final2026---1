@@ -19,9 +19,11 @@ _log = logging.getLogger("lgmdm.job_service")
 
 # FIX F3: estados terminales de un job (ya no mutan salvo delete/podado).
 TERMINAL_JOB_STATUSES = frozenset({"done", "failed", "error", "canceled", "archived"})
+
 # FIX F3: tope de entries por `logs` de cada job — append_log sin tope
 # crecía el jobs.json sin bound (1,4 MB y subiendo).
 _LOGS_CAP = 500
+
 # FIX F3: parámetros del podado de jobs.json (conservar últimos N jobs en
 # total + TTL sobre terminales). Configurables por env.
 try:
@@ -32,6 +34,7 @@ try:
     _JOBS_TERMINAL_TTL_SEC = float(os.getenv("JOBS_TERMINAL_TTL_DAYS", "7")) * 86400
 except ValueError:
     _JOBS_TERMINAL_TTL_SEC = 7 * 86400
+
 
 def _locked(fn):
     """FIX M4: serializa métodos públicos con el RLock propio del servicio.
@@ -169,8 +172,14 @@ class JobService:
         # ANTES de ordenar — get_job sobre un id stale era KeyError.
         self._queue = [jid for jid in dict.fromkeys([*self._queue, job_id]) if jid in self._store]
         def _sort_key(jid):
-            j = self.get_job(jid)
-            return (-j.get("priority", 0), j.get("created_at", 0))
+            # FIX F12: leer priority/created_at DIRECTO del store en vez de
+            # get_job() (deepcopy de cada job por cada job en la cola, en
+            # cada enqueue). Todo corre bajo self._lock (RLock), igual que
+            # antes — la diferencia es solo el deepcopy eliminado.
+            j = self._store.get(jid)
+            if not isinstance(j, dict):
+                return (0, 0)
+            return (-(j.get("priority", 0) or 0), j.get("created_at", 0) or 0)
         self._queue = sorted(self._queue, key=_sort_key)
         return self.get_job(job_id)
 
@@ -195,6 +204,7 @@ class JobService:
     @_locked
     def get_all(self) -> dict:
         return copy.deepcopy({job_id: dict(job) for job_id, job in self._store.items()})
+
     # PERF (auditoría real-time 2026-12, hallazgo 8): get_all() deepcopy-eara
     # TODOS los jobs (con result completo: análisis + chain_meters con curvas
     # GR) solo para que get_system_stats contara status y leyera started_at/
@@ -203,6 +213,7 @@ class JobService:
     # /ws/dashboard (1 s) y el GET /dashboard. Los endpoints que necesitan el
     # job completo (/jobs) siguen usando get_all().
     _LITE_JOB_KEYS = ("status", "stage", "progress", "filename", "started_at", "_avg_proc_ratio")
+
     @_locked
     def get_all_lite(self) -> dict:
         return {
@@ -304,6 +315,7 @@ class JobService:
     def cancel_job(self, job_id: str) -> dict:
         """FIX F2: cancelación idempotente (no-op si el job ya está en
         estado terminal).
+
         Semántica: marca el job `canceled` YA (el FE deja de pollear
         "processing") y lo saca de la cola. NO detiene un thread DSP ya en
         curso — el motor no tiene cancelación cooperativa — pero los
@@ -321,13 +333,16 @@ class JobService:
         self._queue = [jid for jid in self._queue if jid != job_id]
         self.append_log(job_id, "Job cancelado por el usuario.", stage="canceled", level="warning")
         return self.get_job(job_id)
+
     @_locked
     def is_canceled(self, job_id: str) -> bool:
         job = self._store.get(job_id)
         return bool(isinstance(job, dict) and job.get("status") == "canceled")
+
     @_locked
     def prune_jobs(self, *, max_total: Optional[int] = None, terminal_ttl_sec: Optional[float] = None) -> int:
         """FIX F3: podado de jobs.json (rompe el crecimiento sin bound).
+
         1) Borra jobs en estado terminal más viejos que `terminal_ttl_sec`
            (default 7 días, JOBS_TERMINAL_TTL_DAYS).
         2) Si el total sigue superando `max_total` (default 200,
@@ -365,6 +380,7 @@ class JobService:
             self._queue = [jid for jid in self._queue if jid not in to_remove]
             self._store.pop_many(list(to_remove))
         return len(to_remove)
+
     @_locked
     def add_version(self, entity_id: str, version_name: str, *, export_path: Optional[str] = None, format: Optional[str] = None, **extra: Any) -> dict:
         if entity_id in self._projects:

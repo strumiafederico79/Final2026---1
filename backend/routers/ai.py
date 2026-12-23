@@ -10,6 +10,7 @@ from typing import Optional
 import librosa
 import numpy as np
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 try:
@@ -76,6 +77,12 @@ class AiChatRequest(BaseModel):
     params: dict | None = None
 
 
+def _write_bytes(path: str, data: bytes) -> None:
+    """Escritura de disco para correr en threadpool (no bloquear el loop)."""
+    with open(path, "wb") as fh:
+        fh.write(data)
+
+
 def _fix_ai_decision_params(decision: dict) -> dict:
     """Normaliza parámetros en formato legacy lineal a los nombres esperados por
     process_audio(). Implementación canónica en ai_assistant.fix_ai_decision_params
@@ -86,11 +93,6 @@ def _fix_ai_decision_params(decision: dict) -> dict:
 def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source, validate_audio_file, jobs, logger, run_mastering_job, current_user_dependency, limiter) -> APIRouter:
     router = APIRouter()
 
-    # FIX (bug de producción hallado al verificar /openapi.json): el modelo
-    # Pydantic de feedback definido DENTRO de la función creaba un ForwardRef
-    # que FastAPI no puede resolver al armar el schema OpenAPI → /openapi.json
-    # y /docs devolvían 500. Los modelos de request viven a nivel de módulo
-    # (ver AiFeedbackRequest abajo del todo), igual que AiChatRequest.
     try:
         from ..feedback_store import VALID_ACTIONS, feedback_stats, record_feedback
     except ImportError:
@@ -128,7 +130,7 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
                 req.analysis,
                 req.preset,
                 req.platform,
-                getattr(req, "params", None),
+                req.params,
             )
             return result
         except RuntimeError as exc:
@@ -138,7 +140,7 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
             logger.exception("ValueError en /ai/chat: %s", exc)
             raise HTTPException(400, "Solicitud inválida") from exc
         except Exception as exc:
-            logger.error(f"Error en /ai/chat: {exc}", exc_info=True)
+            logger.error("Error en /ai/chat: %s", exc, exc_info=True)
             raise HTTPException(500, "Error interno del asistente de IA.") from exc
 
     @router.post("/ai/suggest", tags=["Asistente IA"])
@@ -154,8 +156,7 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
         data, filename = await resolve_input_source(file, library_id)
         safe_name = _safe_filename(filename, fallback_prefix="aisuggest")
         tmp_path = os.path.join(upload_dir, f"aisuggest_{uuid.uuid4().hex}_{safe_name}")
-        with open(tmp_path, "wb") as fh:
-            fh.write(data)
+        await run_in_threadpool(_write_bytes, tmp_path, data)
         try:
             audio, sr = await asyncio.to_thread(librosa.load, tmp_path, sr=None, mono=False)
             if audio.ndim == 1:
@@ -168,11 +169,11 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
             logger.exception("ValueError en /ai/suggest: %s", exc)
             raise HTTPException(400, "Solicitud inválida") from exc
         except Exception as exc:
-            logger.error(f"Error en /ai/suggest: {exc}", exc_info=True)
+            logger.error("Error en /ai/suggest: %s", exc, exc_info=True)
             raise HTTPException(500, "No se pudo analizar el track para sugerir parámetros.") from exc
         finally:
             if os.path.exists(tmp_path):
-                os.remove(tmp_path)
+                await run_in_threadpool(os.remove, tmp_path)
 
         decision = _fix_ai_decision_params(decision)
         return {"ai_decision": decision, "analysis": analysis}
@@ -191,8 +192,7 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
         job_id = uuid.uuid4().hex
         safe_name = _safe_filename(file.filename, fallback_prefix=job_id)
         input_path = os.path.join(upload_dir, f"{job_id}_{safe_name}")
-        with open(input_path, "wb") as fh:
-            fh.write(data)
+        await run_in_threadpool(_write_bytes, input_path, data)
 
         try:
             audio, sr = await asyncio.to_thread(librosa.load, input_path, sr=None, mono=False)
@@ -210,11 +210,11 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
         except Exception as exc:
             if os.path.exists(input_path):
                 os.remove(input_path)
-            logger.error(f"Error en /ai/auto-master (análisis/decisión): {exc}", exc_info=True)
+            logger.error("Error en /ai/auto-master (análisis/decisión): %s", exc, exc_info=True)
             raise HTTPException(500, "No se pudo analizar el track para el mastering automático.") from exc
 
         decision = _fix_ai_decision_params(decision)
-        params = {k: v for k, v in decision.items() if k not in ("platform", "reasoning", "source")}
+        params = {k: v for k, v in decision.items() if k not in ("platform", "reasoning")}
         params["output_format"] = output_format
         params["output_bit_depth"] = output_bit_depth
         if decision.get("platform"):
@@ -222,7 +222,7 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
 
         duration = None
         try:
-            duration = librosa.get_duration(path=input_path)
+            duration = await asyncio.to_thread(librosa.get_duration, path=input_path)
         except Exception:
             duration = None
 
@@ -250,17 +250,13 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
             "poll_url": f"/job/{job_id}",
         }
 
-    # FIX (recomendación LANDR-gap #4, fase 1 — datos): registro de feedback
-    # del asistente. 'accepted' cuando el usuario descarga el master
-    # propuesto tal cual, 'remastered'/'regenerated' cuando no. Este dataset
-    # (features → params → veredicto) es la base del futuro ranker entrenado.
-    # FIX (bug de producción hallado al verificar /openapi.json): el modelo
-    # Pydantic definido DENTRO de la función creaba un ForwardRef que FastAPI
-    # no puede resolver al armar el schema → /openapi.json y /docs daban 500.
-    # AiFeedbackRequest vive a nivel de módulo (ver abajo), igual que
-    # AiChatRequest.
+    # Feedback loop (LANDR-gap #4): 'accepted' al descargar el master tal cual,
+    # 'remastered'/'regenerated' cuando no. Dataset (features → params →
+    # veredicto) para el ranker de la fase 2.
     @router.post("/ai/feedback", tags=["Asistente IA"])
+    @limiter.limit("30/minute")
     async def ai_feedback(
+        request: Request,
         payload: AiFeedbackRequest,
         current_user: dict = Depends(current_user_dependency),
     ):
@@ -281,7 +277,8 @@ def create_ai_router(*, upload_dir: str, read_and_validate, resolve_input_source
     # modelo de priores (mediana de params de masters ACCEPTED por bucket de
     # material). El asistente consulta con get_param_priors()/blend_with_priors().
     @router.post("/ai/feedback/train", tags=["Asistente IA"])
-    async def ai_feedback_train(current_user: dict = Depends(current_user_dependency)):
+    @limiter.limit("3/minute")
+    async def ai_feedback_train(request: Request, current_user: dict = Depends(current_user_dependency)):
         from fastapi.concurrency import run_in_threadpool
         result = await run_in_threadpool(train_prior_model)
         logger.info("feedback/train: %s (por %s)", result["stats"], current_user.get("email", "?"))

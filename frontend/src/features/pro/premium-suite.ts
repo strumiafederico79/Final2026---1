@@ -11,6 +11,11 @@ import { escapeHtml, showToast } from '../../core/ui';
 import { closeModal, isModalOpen, openModal } from '../../core/modal-helper';
 import { fitCanvas, getPrefersReducedMotion } from '../../core/utils';
 import { bindSliderGrammar, type Fmt } from '../workspace/sliders-ui';
+import {
+  computeSpectralDiagnosis,
+  renderSpectralDiagnosis,
+  type SpectralDiagnosis,
+} from './widgets/reference-diagnosis';
 import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes eager en el entrypoint)
 
 (function (global) {
@@ -21,10 +26,10 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   const LG = lgmdm();
   const el = (id: string): HTMLElement | null => document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`);
 
-  const $canvas = (id: string): HTMLCanvasElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLCanvasElement | null;
-  const $input = (id: string): HTMLInputElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLInputElement | null;
-  const $select = (id: string): HTMLSelectElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLSelectElement | null;
-  const $button = (id: string): HTMLButtonElement | null => (cachedEl(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLButtonElement | null;
+  const $canvas = (id: string): HTMLCanvasElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLCanvasElement | null;
+  const $input = (id: string): HTMLInputElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLInputElement | null;
+  const $select = (id: string): HTMLSelectElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLSelectElement | null;
+  const $button = (id: string): HTMLButtonElement | null => (document.getElementById(id) || document.querySelector(`[data-status-id="${id}"]`)) as HTMLButtonElement | null;
 
   // Tipos locales para los fixes TS (no cambian runtime).
   type CompliancePreset = { name: string; label: string; target_lufs: number; target_peak: number };
@@ -78,7 +83,6 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   const _audioTap = LGMDM.proFeatures?.audioTap;
   if (!_audioTap) throw new Error('[premium-suite] proFeatures.audioTap bridge no disponible');
   const ensureAudioTap = _audioTap.ensure;
-  const ensurePremiumBranch = _audioTap.ensurePremiumBranch; // audit 2026-12: rama goniómetro/bandas lazy
   const teardownAudioTap = _audioTap.teardown;
   const _bandSpecs: readonly BandSpec[] = _audioTap.bandSpecs;
 
@@ -102,20 +106,19 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   // Gradient azul (silencio) → cyan (medio, --accent) → rojo (clipping, --danger).
   // F5.10 — LUT pre-computada 256×1 (offscreen canvas) para que el waterfall
   // pinte cada pixel con un solo drawImage, evitando el triple lerp por muestra.
-  const WATERFALL_LUT_W = 256;
   const _WATERFALL_LUT = (() => {
     const c = document.createElement('canvas');
     fitCanvas(c, 256, 1, 1, 'none');
     const g = c.getContext('2d');
     if (!g) return c;
-    const grd = g.createLinearGradient(0, 0, WATERFALL_LUT_W, 0);
+    const grd = g.createLinearGradient(0, 0, 256, 0);
     grd.addColorStop(0.00, '#070c24');
     grd.addColorStop(0.20, '#1a3f8a');
     grd.addColorStop(0.50, '#52f2bd');
     grd.addColorStop(0.78, '#ffd84d');
     grd.addColorStop(1.00, '#ff5f72');
     g.fillStyle = grd;
-    g.fillRect(0, 0, WATERFALL_LUT_W, 1);
+    g.fillRect(0, 0, 256, 1);
     return c;
   })();
 
@@ -874,14 +877,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         : (slot === 'A' ? 'original' : 'master');
 
       if (typeof LGMDM?.ab?.setMode === 'function') {
-        try { LGMDM.ab.setMode(targetMode); } catch (_) { /* ignore — teardown/best-effort */ }
+        try { LGMDM.ab.setMode(targetMode); } catch (_) {}
       }
       if (typeof LGMDM?.console?.setAB === 'function') {
-        try { LGMDM.console.setAB(targetMode); } catch (_) { /* ignore — teardown/best-effort */ }
+        try { LGMDM.console.setAB(targetMode); } catch (_) {}
       }
 
       try {
-        const audio = document.querySelector<HTMLAudioElement>('#previewAudioWrap audio, #mxrServerPreviewAudio') || LG.previewController?.getAudio?.();
+        const audio = document.querySelector('#previewAudioWrap audio, #mxrServerPreviewAudio') || LG.previewController?.getAudio?.();
         if (audio && audio.paused) {
           audio.play().catch(() => {});
         }
@@ -893,7 +896,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         if (consolePlayBtn && consolePlayBtn.textContent.includes('▶')) {
           consolePlayBtn.click();
         }
-      } catch (_) { /* ignore — teardown/best-effort */ }
+      } catch (_) {}
     };
 
     const updateStats = () => {
@@ -980,7 +983,6 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     }
 
     const tap = ensureAudioTap();
-    if (tap) ensurePremiumBranch(); // audit 2026-12: solo el tab stereo usa goniómetro/bandas
     state.stereo.available = !!tap;
 
     const bandCardsHtml = _bandSpecs.map((spec, i) => `
@@ -1900,7 +1902,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     }
     if (!res.ok) {
       let errText = '';
-      try { errText = await res.text(); } catch (_) { /* ignore — teardown/best-effort */ }
+      try { errText = await res.text(); } catch (_) {}
       throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
     }
     return res;
@@ -2242,17 +2244,6 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       const bar = el('stemSepProgressBar');
       const stage = el('stemSepStageText');
 
-      // audit 2026-12: helpers contra la repetición en los callbacks del poller.
-      const updateSepProgress = (job: { progress?: number; stage?: string }): void => {
-        const pct = job.progress || 0;
-        if (bar) bar.style.width = `${pct}%`;
-        if (stage) stage.textContent = `${job.stage || 'Procesando'} (${pct}%)`;
-      };
-      const finishSepUi = (message: string): void => {
-        if (btn) btn.disabled = false;
-        if (status) status.textContent = message;
-      };
-
       try {
         if (btn) btn.disabled = true;
         if (status) status.textContent = 'Enviando track al backend…';
@@ -2262,10 +2253,11 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         fd.append('file', file);
         fd.append('mode', $select('stemSepMode')?.value || 'demucs_4stem');
 
+        const apiBase = window.safeApiBase();
         const res = await apiPostDsp('/stems/separate', fd);
         if (!res.ok) {
           let detail = `HTTP ${res.status}`;
-          try { const text = await res.text(); if (text) detail += `: ${text}`; } catch (_) { /* ignore — teardown/best-effort */ }
+          try { const text = await res.text(); if (text) detail += `: ${text}`; } catch (_) {}
           if (status) status.textContent = `❌ Error: ${detail}`;
           if (btn) btn.disabled = false;
           return;
@@ -2313,6 +2305,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
             const pct = jobData.progress || 0;
             if (bar) bar.style.width = `${pct}%`;
             if (stage) stage.textContent = `${jobData.stage || 'Procesando'} (${pct}%)`;
+
             if (jobData.status === 'done') {
               clearInterval(pollInterval); _proIntervals.delete(pollInterval);
               if (btn) btn.disabled = false;
@@ -2378,11 +2371,11 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   // C6 — Track Object URLs creados por tabs DSP / setupABCompare para
   // revocarlos en teardownProFeatures() y evitar leaks de memoria.
   const _proObjectUrls = new Set<string>();
-  // FIX A8: registry de intervals activos para que teardownProFeatures
-  // pueda cancelarlos (audit 2026-12: IDs de window.setTimeout vía onTimer).
-  const _proIntervals = new Set<number>();
-  // audit 2026-12: stop() también invalida un tick en vuelo (leak del FIX A8).
-  let stemSepPollStop: (() => void) | null = null;
+  // FIX A8: registry de intervals activos (stemsep polling, etc.) para que
+  // teardownProFeatures pueda cancelarlos. Antes el pollInterval era local
+  // al closure del handler click → no se podía cancelar desde afuera → si
+  // el usuario cambiaba de tab mientras el job corría, seguía polleando.
+  const _proIntervals = new Set<ReturnType<typeof setTimeout>>();
   function _trackObjectUrl(url: string) {
     _proObjectUrls.add(url);
     return url;
@@ -2395,9 +2388,9 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   }
 
   function teardownProFeatures() {
-    _proObjectUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch (_) { /* ignore — teardown/best-effort */ } });
+    _proObjectUrls.forEach(url => { try { URL.revokeObjectURL(url); } catch (_) {} });
     _proObjectUrls.clear();
-    _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) { /* ignore — teardown/best-effort */ } });
+    _proIntervals.forEach(id => { try { clearInterval(id); } catch (_) {} });
     _proIntervals.clear();
     // FIX revisión: _analysisUpdatedHandler NO se remueve acá. Se registra una
     // sola vez en init() y teardown corre en cada open()/tab-switch; removerlo
@@ -2565,8 +2558,8 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   function _cancelPendingCanvas(tabId: string) {
     const entry = _proPendingCanvas.get(tabId);
     if (!entry) return;
-    try { entry.observer && entry.observer.disconnect(); } catch (_) { /* ignore — teardown/best-effort */ }
-    try { clearTimeout(entry.timeoutId); } catch (_) { /* ignore — teardown/best-effort */ }
+    try { entry.observer && entry.observer.disconnect(); } catch (_) {}
+    try { clearTimeout(entry.timeoutId); } catch (_) {}
     _proPendingCanvas.delete(tabId);
   }
 
@@ -2890,7 +2883,6 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       const refPicker = $input('matchRefFile');
       const refFile = refPicker && refPicker.files && refPicker.files[0] ? refPicker.files[0] : null;
       if (!tgtFile || !refFile) return;
-      void runMatchDiagnosis();
       const fetchMatch = (
         LGMDM?.proFeatures?.referenceMatchWidget as
           | (ProWidgetClassLike & { fetchMatch?: (target: Blob, reference: Blob, opts: { match_amount: number }) => Promise<unknown> })
@@ -3495,14 +3487,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
     // Revoke previous object URL de una llamada anterior a setupABCompare para
     // evitar leaks al regenerar la comparación A/B sobre el mismo bloque.
     if (abArea && abArea._origUrl) {
-      try { URL.revokeObjectURL(abArea._origUrl); } catch (_) { /* ignore — teardown/best-effort */ }
+      try { URL.revokeObjectURL(abArea._origUrl); } catch (_) {}
       abArea._origUrl = null;
     }
 
     let origUrl: string | null = null;
     try {
       if (originalFile instanceof Blob) origUrl = _trackObjectUrl(URL.createObjectURL(originalFile));
-    } catch (_) { /* ignore — teardown/best-effort */ }
+    } catch (_) {}
 
     const setActive = (slot: 'orig' | 'proc') => {
       if (slot === 'orig') {
@@ -3528,14 +3520,14 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
             if (Number.isFinite(savedTime) && savedTime > 0 && savedTime < (player.duration || Infinity)) {
               player.currentTime = savedTime;
             }
-          } catch (_) { /* ignore — teardown/best-effort */ }
+          } catch (_) {}
           if (wasPlaying) {
             const p = player.play();
             if (p && typeof p.catch === 'function') p.catch(() => {});
           }
         };
         player.addEventListener('loadedmetadata', onReady);
-      } catch (_) { /* ignore — teardown/best-effort */ }
+      } catch (_) {}
       setActive(slot);
     };
 
@@ -3544,7 +3536,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       try {
         player.src = processedUrl;
         player.load();
-      } catch (_) { /* ignore — teardown/best-effort */ }
+      } catch (_) {}
       setActive('proc');
     }
 
@@ -3585,7 +3577,8 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
         btn = document.createElement('button');
         btn.id = 'btnOpenPremiumSuite';
         btn.type = 'button';
-        btn.className = 'header-btn header-btn--premium-fallback';
+        btn.className = 'header-btn';
+        btn.style.cssText = 'width: auto; padding: 0 10px; font-weight: 800; font-size: 10px; color: var(--ui-accent, #52f2bd); display: flex; align-items: center; gap: 5px; cursor: pointer;';
         btn.innerHTML = '<svg class="header-btn-svg" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5L2 6l6 7.5 6-7.5-2-3.5H4z"/><path d="M2 6h12"/><path d="M5.5 2.5L7 6l1 7.5 1-7.5 1.5-3.5"/></svg><span>SUITE PRO</span>';
         btn.title = 'Suite de Funciones Premium (23 herramientas avanzadas)';
         headerRight.prepend(btn);

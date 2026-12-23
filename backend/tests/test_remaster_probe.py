@@ -28,9 +28,9 @@ SR = 22050
 
 def _seno(freq=1000.0, amp=0.1, dur=2.0, sr=SR, fase_r=0.0):
     t = np.arange(int(sr * dur)) / sr
-    l = amp * np.sin(2 * np.pi * freq * t)
-    r = amp * np.sin(2 * np.pi * freq * t + fase_r)
-    return np.stack([l, r])
+    left = amp * np.sin(2 * np.pi * freq * t)
+    right = amp * np.sin(2 * np.pi * freq * t + fase_r)
+    return np.stack([left, right])
 
 
 def _seno_clippeado(ceiling_db=-0.1, drive=1.3, freq=1000.0, dur=2.0, sr=SR):

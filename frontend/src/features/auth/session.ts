@@ -17,9 +17,9 @@ export interface Session {
   user: AuthUser;
 }
 
-// audit 2026-12: `readUser`/`getSession` y la caché `cached` eliminados (0 lectores).
+let cached: Session | null = null;
 
-export function saveSession(user: AuthUser): void {
+function readUser(): AuthUser | null {
   try {
     const raw = sessionStorage.getItem(USER_KEY);
     if (!raw) return null;
@@ -31,6 +31,7 @@ export function saveSession(user: AuthUser): void {
     return null;
   }
 }
+
 export function saveSession(user: AuthUser): void {
   try {
     sessionStorage.setItem(USER_KEY, JSON.stringify(user));
@@ -47,6 +48,7 @@ export function clearSession(): void {
     sessionStorage.removeItem(USER_KEY);
     sessionStorage.removeItem(LEGACY_TOKEN_KEY);
   } catch { /* ignore */ }
+  cached = null;
 }
 
 /**
@@ -54,6 +56,8 @@ export function clearSession(): void {
  * viejo watchdog `clearSessionOnXss` (escaneo de innerHTML c/5s) quedó sin
  * objeto y se eliminó. El token solo existe en la cookie HttpOnly.
  */
+
+
 export function getSession(): Session | null {
   if (cached) return cached;
   const user = readUser();
@@ -68,14 +72,16 @@ export function getSession(): Session | null {
  * On 401/403 it clears the session. On network failure it returns `false`
  * WITHOUT clearing (the user may retry when the server comes back).
  */
-export async function validateSession(): Promise<boolean> {
+export type SessionValidation = 'ok' | 'unauthorized' | 'unreachable';
+
+export async function validateSessionDetailed(): Promise<SessionValidation> {
   // La cookie HttpOnly es la fuente de verdad: se valida contra /auth/me
   // aunque no haya perfil cacheado (otra pestaña, storage limpio).
   try {
     const me = await apiFetch<AuthUser>('/auth/me');
     // Refresh user info in case role changed server-side.
     saveSession(me);
-    return true;
+    return 'ok';
   } catch (err) {
     const status = (err as { status?: number }).status;
     if (status === 401 || status === 403) {

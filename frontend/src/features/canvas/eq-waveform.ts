@@ -6,6 +6,7 @@ import { lg } from '../../core/lgmdm';
 //
 
 import { setupCanvasResize, fitCanvas } from '../../core/utils';
+import { getActiveWorkspaceOrBody } from '../../core/ui';
 // FIX bug runtime: importar core/dom explícitamente. eq-waveform se carga en
 // línea 32 del entrypoint, ANTES que mixer-engine (línea 56) que era el primero
 // en importar core/dom. Sin este import, window.LGMDM.dom.requireById no está
@@ -455,10 +456,11 @@ function drawWaveform(audioBuffer: AudioBuffer | null): void {
     if (existing) existing.remove();
     return;
   }
-  // BUGFIX: antes esto apuntaba directo a #content (el shell fuera de las
-  // pestañas) — usaba getContent() para que quede dentro de la pestaña
-  // Analysis (ver 00-ui-core.js).
-  const container = lg().ui?.getContent?.() || document.getElementById('content');
+  // BUGFIX: getContent() devuelve #analysisDynamicContent (dentro del tab
+  // Analysis) y arriba el waveform se BORRA justamente cuando estás en ese
+  // tab → el waveform nunca se veía. Se renderiza en el workspace activo
+  // (misma receta compartida que params-builder: getActiveWorkspaceOrBody).
+  const container = getActiveWorkspaceOrBody();
   if (!container) return;
   let wrap = existing;
   if (!wrap) {

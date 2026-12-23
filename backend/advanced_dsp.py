@@ -122,9 +122,9 @@ def polynomial_inflator(
         # Antes el término era drive·0.25·T3 DENTRO de wet_normalized y el
         # blend `audio·(1-d) + wet_normalized·d` lo multiplicaba otra vez por
         # drive → 0.25·d²·T3: respuesta cuadrática al knob (a drive bajo el
-        # efecto era 4× menor de lo que el usuario espera de un control
-        # lineal). En drive=1.0 el resultado es idéntico al anterior
-        # (d² = d) — solo cambia el mapeo del knob a drive < 1.
+        # efecto era 4× menor de lo esperado de un control lineal). En
+        # drive=1.0 el resultado es idéntico al anterior (d² = d) — solo
+        # cambia el mapeo del knob a drive < 1.
         wet = audio + drive * (4.0 * audio**3 - 3.0 * audio) * 0.25
     else:
         if curve == "tanh":
@@ -139,8 +139,7 @@ def polynomial_inflator(
 
         # Bypass exacto: con drive=0 la curva aplicada altera la dinámica
         # micro. Interpolamos wet hacia la identidad para que drive=0 sea
-        # bypass real. (Las curvas tanh/sigmoid ya mapean drive de forma
-        # declarada en su parámetro interno — ver comentario del docstring.)
+        # bypass real.
         wet = audio * (1.0 - drive) + wet_normalized * drive
 
     # Peak-match: ensure output peak equals input peak

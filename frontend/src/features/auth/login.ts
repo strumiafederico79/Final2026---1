@@ -206,7 +206,6 @@ function initLoginForm(): void {
     } catch (err) {
       const detail = (err as Error)?.message || 'Error de autenticación.';
       showMsg(msg, detail, 'error');
-      playSound('error-soft-thud');
       btn.disabled = false;
       btn.textContent = SUBMIT_DEFAULT_LOGIN;
     } finally {

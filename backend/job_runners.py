@@ -40,26 +40,6 @@ def create_job_runners(
             jobs.update_job(job_id, progress=pct, stage=stage)
         return _cb
 
-    def _is_canceled(job_id: str) -> bool:
-        """FIX F2: el thread DSP no se puede detener a mitad (el motor no
-        tiene cancelación cooperativa); lo que SÍ se garantiza es que un
-        job cancelado NO vuelva a ser marcado `done`/`error` cuando el
-        thread termine: estos checks descartan el resultado final."""
-        try:
-            return jobs.is_canceled(job_id)
-        except Exception:
-            return False
-
-    def _finalize_if_not_canceled(job_id: str) -> bool:
-        """True si el job puede terminar en estado final (done/error).
-        False si fue cancelado mientras procesaba (el resultado se
-        descarta; el input se borra igual en el `finally`)."""
-        if _is_canceled(job_id):
-            jobs.append_log(job_id, "Resultado descartado: el job fue cancelado mientras procesaba.", stage="canceled")
-            logger.info("Job %s: resultado final descartado (cancelado)", job_id)
-            return False
-        return True
-
     def run_mastering_job(job_id: str, input_path: str, params: dict):
         jobs.update_job(job_id, status="processing", started_at=time.time(), progress=0, stage="Iniciando procesamiento")
         jobs.set_stage(job_id, "analyzing", progress=10)
@@ -81,8 +61,6 @@ def create_job_runners(
             if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()):
                 clean_params = {k: v for k, v in clean_params.items() if k in sig_params}
             result = process_audio(input_path, progress_cb=make_progress_cb(job_id), **clean_params)
-            if not _finalize_if_not_canceled(job_id):
-                return  # finally borra el input; el output (PROCESSED_DIR) lo recoge el TTL
             jobs.set_stage(job_id, "generating_preview", progress=85)
             jobs.append_log(job_id, "Render finalizado; preparando exportes y preview", stage="generating_preview")
             output_path = result.get("output_path")
@@ -102,18 +80,12 @@ def create_job_runners(
             jobs.append_log(job_id, f"Master finalizado correctamente: {output_path or 'sin ruta'}", stage="preview_ready")
             logger.info("Job %s done: %s", job_id, result.get("output_path"))
         except (ValueError, RuntimeError) as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error en el job: {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error en el job: {e}", stage="failed", level="error")
             logger.error("Job %s failed (value/runtime error): %s", job_id, e, exc_info=True)
         except OSError as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error de sistema: {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error de sistema: {e}", stage="failed", level="error")
             logger.error("Job %s failed (OS error): %s", job_id, e, exc_info=True)
         except Exception as e:
             # Red de seguridad: TypeError, KeyError, AttributeError y cualquier
@@ -121,11 +93,8 @@ def create_job_runners(
             # vez de dejarlo colgado en "processing" para siempre (antes un
             # TypeError inesperado en process_audio(**params) no era atrapado
             # aqui y el job quedaba en estado limbo).
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error inesperado: {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error inesperado: {e}", stage="failed", level="error")
             logger.error("Job %s failed (unexpected %s): %s", job_id, type(e).__name__, e, exc_info=True)
         finally:
             if os.path.exists(input_path):
@@ -162,8 +131,6 @@ def create_job_runners(
             if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()):
                 clean_params = {k: v for k, v in clean_params.items() if k in sig_params}
             result = process_audio_with_reference(input_path, reference_path, progress_cb=make_progress_cb(job_id), **clean_params)
-            if not _finalize_if_not_canceled(job_id):
-                return  # finally borra input + referencia + cleanup_paths
             output_path = result.get("output_path")
             if output_path and os.path.exists(output_path):
                 jobs.add_export(
@@ -188,25 +155,16 @@ def create_job_runners(
             jobs.update_job(job_id, status="done", result=result, finished_at=time.time(), progress=100, stage="Completado")
             logger.info("Job %s (reference match) done: %s", job_id, result.get("output_path"))
         except (ValueError, RuntimeError) as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error en el job (reference): {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error en el job (reference): {e}", stage="failed", level="error")
             logger.error("Job %s (reference match) failed: %s", job_id, e, exc_info=True)
         except OSError as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error de sistema (reference): {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error de sistema (reference): {e}", stage="failed", level="error")
             logger.error("Job %s (reference match) failed (OS error): %s", job_id, e, exc_info=True)
         except Exception as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error inesperado (reference): {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error inesperado (reference): {e}", stage="failed", level="error")
             logger.error("Job %s (reference match) failed (unexpected %s): %s", job_id, type(e).__name__, e, exc_info=True)
         finally:
             for p in [input_path, reference_path] + list(cleanup_paths or []):
@@ -231,8 +189,6 @@ def create_job_runners(
             if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()):
                 clean_params = {k: v for k, v in clean_params.items() if k in sig_params}
             result = normalize_by_lufs(input_path, progress_cb=make_progress_cb(job_id), **clean_params)
-            if not _finalize_if_not_canceled(job_id):
-                return  # finally borra el input
             output_path = result.get("output_path")
             if output_path and os.path.exists(output_path):
                 jobs.add_export(
@@ -245,25 +201,16 @@ def create_job_runners(
             jobs.update_job(job_id, status="done", result=result, finished_at=time.time(), progress=100, stage="Completado")
             logger.info("Job %s (lufs normalize) done: %s", job_id, result.get("output_path"))
         except (ValueError, RuntimeError) as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error en el job (normalize): {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error en el job (normalize): {e}", stage="failed", level="error")
             logger.error("Job %s (lufs normalize) failed: %s", job_id, e, exc_info=True)
         except OSError as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error de sistema (normalize): {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error de sistema (normalize): {e}", stage="failed", level="error")
             logger.error("Job %s (lufs normalize) failed (OS error): %s", job_id, e, exc_info=True)
         except Exception as e:
-            if _is_canceled(job_id):
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
-            else:
-                jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
-                jobs.append_log(job_id, f"Error inesperado (normalize): {e}", stage="failed", level="error")
+            jobs.mark_failed(job_id, str(e), stage="failed", progress=0)
+            jobs.append_log(job_id, f"Error inesperado (normalize): {e}", stage="failed", level="error")
             logger.error("Job %s (lufs normalize) failed (unexpected %s): %s", job_id, type(e).__name__, e, exc_info=True)
         finally:
             if os.path.exists(input_path):
@@ -299,9 +246,6 @@ def create_job_runners(
                 sf.write(out_path, data_to_write, sr, subtype="PCM_24")
                 stem_paths[name] = out_path
 
-            if not _finalize_if_not_canceled(job_id):
-                # los .wav ya escritos en STEMS_DIR los recoge cleanup_old()
-                return
             jobs.update_job(
                 job_id,
                 status="done",
@@ -314,16 +258,10 @@ def create_job_runners(
             )
             logger.info("Job %s (stems) done: %s", job_id, list(stem_paths.keys()))
         except (ValueError, RuntimeError) as e:
-            if not _is_canceled(job_id):
-                jobs.update_job(job_id, status="error", error=str(e))
-            else:
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
+            jobs.update_job(job_id, status="error", error=str(e))
             logger.error("Job %s (stems) failed: %s", job_id, e, exc_info=True)
         except OSError as e:
-            if not _is_canceled(job_id):
-                jobs.update_job(job_id, status="error", error=str(e))
-            else:
-                jobs.append_log(job_id, f"Error ignorado (job cancelado): {e}", stage="canceled", level="warning")
+            jobs.update_job(job_id, status="error", error=str(e))
             logger.error("Job %s (stems) failed (OS error): %s", job_id, e, exc_info=True)
         finally:
             if os.path.exists(input_path):

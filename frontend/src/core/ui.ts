@@ -118,7 +118,7 @@ export function clearResults(): void {
 }
 
 // ── showStatus ────────────────────────────────────────────────
-type StatusType = 'info' | 'success' | 'warning' | 'error' | 'warn' | 'queued' | 'processing' | 'done';
+type StatusType = 'info' | 'success' | 'warning' | 'error' | 'warn' | 'queued' | 'processing' | 'done' | 'critical';
 
 export function showStatus(
   target: string | HTMLElement | null,
@@ -129,9 +129,10 @@ export function showStatus(
 ): void {
   const text = message == null ? '' : String(message);
   const safeType = (type === 'warn' ? 'warning' : type) as StatusType;
+  // audit 2026-12 (soundweaver): SFX por tipo de status.
   if (safeType === 'error') playSound('error-soft-thud');
   else if (safeType === 'done') playSound('loading-complete-chord');
-  // audit 2026-12 (soundweaver): 'critical' = timeout/give-up de job (el más raro).
+  // 'critical' = timeout/give-up de job (el más raro).
   else if (safeType === 'critical') playSound('error-sharp-alert');
 
   const targeted = typeof target === 'string' ? document.getElementById(target) : target;
@@ -230,15 +231,14 @@ export interface ToastOptions {
 }
 
 export function showToast(message: unknown, type: ToastOptions['type'] = 'info', duration = 4000): HTMLDivElement {
-  // audit 2026-12 (soundweaver): SFX por tipo en el toast real de la app.
-  if (type === 'success') playSound('success-subtle-ping');
-  else if (type === 'error') playSound('error-soft-thud');
-  else if (type === 'warning') playSound('warning-buzz');
-
   const container = ensureToastContainer();
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
   toast.textContent = String(message ?? '');
+  // audit 2026-12 (soundweaver): SFX por tipo en el toast real de la app.
+  if (type === 'success') playSound('success-subtle-ping');
+  else if (type === 'error') playSound('error-soft-thud');
+  else if (type === 'warning') playSound('warning-buzz');
   // BUGFIX: los errores se anunciaban igual que el resto (región polite del
   // container). Un error es una interrupción justificada: role="alert".
   if (type === 'error') toast.setAttribute('role', 'alert');

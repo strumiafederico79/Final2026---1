@@ -28,9 +28,9 @@ SR = 22050
 
 def _estereo(dur=1.5, sr=SR):
     t = np.arange(int(sr * dur)) / sr
-    l = 0.3 * np.sin(2 * np.pi * 220.0 * t) + 0.1 * np.sin(2 * np.pi * 3000.0 * t)
-    r = 0.3 * np.sin(2 * np.pi * 220.0 * t + 0.5) + 0.1 * np.sin(2 * np.pi * 3000.0 * t)
-    return np.stack([l, r])
+    left = 0.3 * np.sin(2 * np.pi * 220.0 * t) + 0.1 * np.sin(2 * np.pi * 3000.0 * t)
+    right = 0.3 * np.sin(2 * np.pi * 220.0 * t + 0.5) + 0.1 * np.sin(2 * np.pi * 3000.0 * t)
+    return np.stack([left, right])
 
 
 def _run(audio=None, **overrides):

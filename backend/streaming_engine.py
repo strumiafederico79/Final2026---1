@@ -23,9 +23,6 @@ import time
 
 import numpy as np  # type: ignore
 
-# PERF (auditoría 2026-12): measure_lufs_integrated/stereo_correlation ya no
-# se importan acá — el loop los re-medía duplicando lo que apply_mastering_
-# chain ya devuelve en chain_meters["post_limiter"] (ver hallazgo 7).
 try:
     from .mastering import (
         apply_mastering_chain,
@@ -33,6 +30,7 @@ try:
         measure_lufs_power_fallback,
         mono_compatibility_db,
         recommend_dynamic_eq,
+        stereo_correlation,
         true_peak_dbfs,
     )
 except ImportError:  # pragma: no cover - fallback for direct script execution
@@ -42,6 +40,7 @@ except ImportError:  # pragma: no cover - fallback for direct script execution
         measure_lufs_power_fallback,
         mono_compatibility_db,
         recommend_dynamic_eq,
+        stereo_correlation,
         true_peak_dbfs,
     )
 
@@ -93,13 +92,6 @@ def iter_mastering_chunks(audio: np.ndarray, sr: int,
     """
     if audio is None:
         return
-
-    # Estado del limiter compartido entre chunks de ESTE stream: sin esto la
-    # ganancia suavizada resetea a 1.0 en cada chunk y las primeras muestras
-    # pasan sin limitar (el soft-knee de _to_pcm era solo un paliativo). Si
-    # el caller ya trajo un dict (tests/reuso explícito) se respeta.
-    if not isinstance(chain_params.get("limiter_state"), dict):
-        chain_params["limiter_state"] = {}
 
     if audio.ndim == 1:
         audio_2d = audio[np.newaxis, :]
@@ -278,13 +270,7 @@ def iter_mastering_chunks(audio: np.ndarray, sr: int,
         peak_db = float(20.0 * np.log10(peak + 1e-9))
         rms_db  = float(20.0 * np.log10(rms  + 1e-9))
 
-        # LUFS — costoso, solo cada N chunks.
-        # PERF (auditoría real-time 2026-12, hallazgo 7): la cadena YA mide
-        # post_limiter.lufs en cada apply_mastering_chain (measure_lufs_
-        # integrated sobre el bloque procesado completo); antes este loop
-        # re-medía el MISMO bloque con otra K-weighting cada 4 chunks. Ahora
-        # se reusa el valor de la cadena (difiere solo en los 50 ms de
-        # contexto de overlap que la cadena incluye — irrelevante a 4 s/chunk).
+        # LUFS — costoso, solo cada N chunks
         if i % _LUFS_EVERY_N_CHUNKS == 0:
             # BUGFIX: el fallback era `rms_db - 0.691` (mono, sin K-weighting)
             # mostrado al frontend como "LUFS". Ahora usa el fallback canónico
@@ -296,12 +282,9 @@ def iter_mastering_chunks(audio: np.ndarray, sr: int,
                 _last_lufs = measure_lufs_power_fallback(out_block, sr)
         lufs_chunk = _last_lufs
 
-        # Correlación estéreo — la cadena ya la calcula en cada chunk
-        # (post_limiter.stereo_correlation); se reusa en vez de re-medir.
+        # Correlación estéreo — liviana, cada chunk
         try:
-            _c = chain_meters.get("post_limiter", {}).get("stereo_correlation")
-            if _c is not None:
-                _last_corr = float(_c)
+            _last_corr = stereo_correlation(out_block)
         except Exception:
             pass
         corr = _last_corr

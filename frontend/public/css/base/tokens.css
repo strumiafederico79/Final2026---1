@@ -76,12 +76,8 @@
 
 :root {
   /* ── Tipografía ── */
-  --sans: var(--ui-font-display, 'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);
-  --mono: var(--ui-font-mono, 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  /* Lettering de panel grabado: labels, kickers, secciones, tabs.
-     Condensada tracked — MAYÚSCULAS acá son vernácula de front-panel
-     (serigrafía de consola), no un adorno de plantilla. */
-  --label: var(--ui-font-label, 'Archivo Narrow', 'Archivo', system-ui, sans-serif);
+  --sans: var(--ui-font-display, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif);
+  --mono: var(--ui-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
 
   /* ── Radii ── */
   --radius-xs:   4px;
@@ -92,11 +88,10 @@
   --radius-xl:   20px;
   --radius-pill: 999px;
 
-  /* ── Spacing scale — mapeo aprobado 6/10/14 (space-1/2/3) + 16/20/24/32 ──
-     (antes 4/8/12/16: se alineó al mapeo del proyecto, dt revisión CSS) */
-  --space-1:  0.375rem; /*  6px */
-  --space-2:  0.625rem; /* 10px */
-  --space-3:  0.875rem; /* 14px */
+  /* ── Spacing scale (0.25rem / 4px increments) ── */
+  --space-1:  0.25rem;  /*  4px */
+  --space-2:  0.5rem;   /*  8px */
+  --space-3:  0.75rem;  /* 12px */
   --space-4:  1rem;     /* 16px */
   --space-5:  1.25rem;  /* 20px */
   --space-6:  1.5rem;   /* 24px */
@@ -109,12 +104,14 @@
   --shadow-modal: 0 16px 40px rgba(0, 0, 0, .35);
 
   /* ── Shell layout (migrado de layout-shell.css) ── */
+  /* En <=959px, layout-shell.css redefine --lg-sidebar-* a 100%/0:
+     override responsive intencional, no una segunda definición suelta. */
   --lg-shell-header-h: clamp(56px, 5vh, 72px);
   --lg-header-h:       var(--lg-shell-header-h);
   --lg-sidebar-w:      clamp(250px, 22vw, 520px);
   --lg-sidebar-min-w:  250px;
   --lg-sidebar-max-w:  min(620px, 65vw);
-  --lg-handle-w:       12px; /* L2.1: hit zone ≥12px en controles de borde */
+  --lg-handle-w:       8px;
   --lg-content-pad-x:  clamp(8px, 1.2vw, 20px);
   --lg-content-pad-y:  clamp(8px, 1.2vh, 18px);
   --lg-range-h:        4px;
@@ -142,10 +139,17 @@
 
   /* ── Z-index scale (semantic) ── */
   --z-base:        0;
+  --z-header:      50;    /* app header */
   --z-handle:      400;   /* resize handles */
+  --z-sidebar-toggle: 500; /* sidebar uncollapse btn */
+  --z-aurora:      90;    /* aurora spectrum bottom strip */
   --z-insert-rack: 1000;  /* pro insert rack flotante */
   --z-toast:       1100;  /* toast notifications */
-  --z-ai-fab:      1100;  /* FAB AI (mismo nivel que toast) */
-  --z-ai-panel:    1150;  /* panel AI flotante (sobre FAB/toast) */
+  --z-ai-fab:      1100;  /* AI fab button (below modal) */
+  --z-ai-panel:    1150;  /* AI panel (below modal 1200) */
   --z-modal:       1200;  /* modals (auth, pro-overlay) */
+  --z-admin:       1300;  /* admin (must beat modal) */
+  --z-switcher:    1400;  /* theme switcher (must beat modal+admin) */
+  --z-js-required: 2147483646; /* js-required overlay (auth.css; 1 below compat) */
+  --z-compat:      2147483647; /* compat wall */
 }

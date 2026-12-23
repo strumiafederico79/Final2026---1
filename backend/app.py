@@ -3,7 +3,9 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
+import threading
 import time
 import uuid
 import warnings
@@ -58,12 +60,10 @@ try:
     from .routers import (
         create_advanced_dsp_router,
         create_ai_router,
-        create_album_router,
         create_analysis_router,
         create_audio_router,
         create_auth_router,
         create_dashboard_router,
-        create_delivery_router,
         create_info_router,
         create_jobs_router,
         create_library_router,
@@ -88,12 +88,10 @@ except ImportError:  # pragma: no cover - fallback for direct script execution
     from routers import (
         create_advanced_dsp_router,
         create_ai_router,
-        create_album_router,
         create_analysis_router,
         create_audio_router,
         create_auth_router,
         create_dashboard_router,
-        create_delivery_router,
         create_info_router,
         create_jobs_router,
         create_library_router,
@@ -232,6 +230,7 @@ except ImportError:
         STEMS_DIR,
         UPLOAD_DIR,
     )
+
     # FIX A5: el tercer fallback repetía la lista SIN todo `mastering`
     # (y sin PreviewRenderer) — si también fallaba el 2º except, el
     # arranque explotaba recién en create_job_runners con NameError.
@@ -394,19 +393,41 @@ install_jwt_redaction()
 # D-3: START_TIME global para uptime en /health (set en startup del lifespan)
 START_TIME = time.time()
 
-async def _preview_cleanup_loop() -> None:
-    """FIX M6: barrido periódico (1 h) de snapshots/renders/meters vencidos.
-    cleanup() existía pero nadie lo llamaba: el directorio de previews
-    crecía sin límite. Se ejecuta al arrancar y después cada hora, en un
-    thread aparte para no bloquear el event loop."""
+async def _maintenance_loop() -> None:
+    """FIX M6 (+F3/F5/F8): barrido periódico (1 h) de recursos vencidos.
+
+    - preview_renderer.cleanup(): snapshots/renders/meters (FIX M6: existía
+      pero nadie lo llamaba).
+    - cleanup_old(): TTL de PROCESSED_DIR/STEMS_DIR (F8: antes solo corría
+      al iniciar un job de mastering; si el usuario solo usaba /dsp,
+      PROCESSED_DIR crecía sin bound).
+    - sweep_upload_orphans(): órfanos de UPLOAD_DIR por prefijo+TTL (F5).
+    - jobs.prune_jobs(): podado de jobs.json (F3).
+    Todo en to_thread para no bloquear el event loop."""
     while True:
         await asyncio.sleep(3600)
         try:
             await asyncio.to_thread(preview_renderer.cleanup)
         except Exception:
             logger.exception("Preview cleanup periódico falló")
-# D-3: lifespan — graceful shutdown: registrar arranque, luego en shutdown
-# esperar (máx 30s) a los jobs activos antes de cerrar el proceso.
+        try:
+            await asyncio.to_thread(cleanup_old)
+        except Exception:
+            logger.exception("cleanup_old() periódico falló")
+        try:
+            await asyncio.to_thread(sweep_upload_orphans)
+        except Exception:
+            logger.exception("Sweep de órfanos en uploads/ falló")
+        try:
+            await asyncio.to_thread(jobs.prune_jobs)
+        except Exception:
+            logger.exception("Podado periódico de jobs falló")
+
+
+# D-3: lifespan — graceful shutdown: registrar arranque, recuperar estado
+# (F1/F4/F5), mantener loop horario, y en shutdown esperar (máx 30s) a los
+# jobs activos (join REAL de threads, ver _wait_active_job_threads) antes
+# de cerrar el proceso.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global START_TIME
@@ -417,37 +438,25 @@ async def lifespan(app: FastAPI):
     # (deprecado); ahora se invoca desde el lifespan, que es el mecanismo
     # soportado y ya coexistía con on_event (shutdown duplicado).
     _check_production_secrets()
-    # FIX M6: barrido inicial de previews vencidos + loop horario.
+    # FIX F1+F4+F5: recuperación de estado idempotente (jobs atascados →
+    # failed, pitch registry persistido, órfanos en uploads/, podado de
+    # jobs.json). En un thread: toca disco y el store completo.
+    try:
+        await asyncio.to_thread(_run_startup_recovery)
+    except Exception:
+        logger.exception("Recovery de arranque falló")
+    # FIX M6 (+F3/F5/F8): barrido inicial de previews vencidos + loop horario.
     try:
         await asyncio.to_thread(preview_renderer.cleanup)
     except Exception:
         logger.exception("Preview cleanup inicial falló")
-    _cleanup_task = asyncio.create_task(_preview_cleanup_loop())
-    # Recomendación LANDR-gap #7 — warm start del JIT de numba: la primera
-    # llamada a limiter()/compressor() compila sus kernels (~2-5 s); sin
-    # precalentar, el PRIMER master de un server recién arrancado paga ese
-    # tiempo de más (SLO de primer request). Se precalienta en un thread
-    # daemon con señales desechables de 0.1 s: no bloquea el arranque, y si
-    # numba no está disponible el ciclo simplemente no compila nada.
-    def _jit_warmstart():
-        try:
-            import numpy as _np
-            try:
-                from .mastering import compressor, limiter
-            except ImportError:
-                from mastering import compressor, limiter
-            _tiny = _np.zeros(4096, dtype=_np.float32) + 0.1
-            limiter(_tiny, 44100, ceiling=0.95, attack_ms=1.0, oversample=4)
-            limiter(_tiny, 44100, ceiling=0.95, oversample=1)
-            compressor(_tiny, 44100, threshold=0.5, ratio=2.0)
-            logger.info("JIT warm start: kernels de limiter/compresor precompilados")
-        except Exception as _e:
-            logger.debug("JIT warm start omitido (%s)", _e)
-    import threading as _threading
-    _threading.Thread(target=_jit_warmstart, name="jit-warmstart", daemon=True).start()
+    _maintenance_task = asyncio.create_task(_maintenance_loop())
     yield
-    _cleanup_task.cancel()
-    # D-3: shutdown — esperar jobs activos (máx 30s) antes de morir
+    _maintenance_task.cancel()
+    # FIX F1b: shutdown — esperar jobs activos (máx 30s) antes de morir.
+    # El bloque anterior llamaba job.wait() sobre dicts planos de get_all()
+    # → AttributeError silenciado: el drain NUNCA ocurría (código muerto).
+    # Ahora join real de los threads registrados por _wrap_job_runner.
     logger.info("LGMDM shutdown: esperando jobs activos (timeout 30s) ...")
     try:
         still = await asyncio.wait_for(asyncio.to_thread(_wait_active_job_threads, 30), timeout=35)
@@ -462,13 +471,7 @@ async def lifespan(app: FastAPI):
     logger.info("LGMDM Graceful shutdown complete")
 
 app = FastAPI(title="Audio Mastering API", version="7.0.1", lifespan=lifespan)
-# FIX (hallazgo al validar final.sh en producción): el default apuntaba al
-# dominio VIEJO masteringstudio.duckdns.org, que Caddy ya no sirve (el
-# handshake TLS falla — no hay cert para ese SNI). La topología real (ver
-# /etc/caddy/Caddyfile) es same-origin: pgraudio.duckdns.org sirve el
-# frontend y proxea /api/* a este backend. El valor puede seguir
-# sobreescribiéndose por env (FRONTEND_ORIGIN).
-FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "https://pgraudio.duckdns.org").rstrip("/")
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "https://masteringstudio.duckdns.org").rstrip("/")
 CORS_ORIGINS = [origin.strip().rstrip("/") for origin in os.getenv("CORS_ORIGINS", FRONTEND_ORIGIN).split(",") if origin.strip()]
 
 # FIX testing: si TESTING=1, desactivar el rate limiter (slowapi limita logins
@@ -686,20 +689,6 @@ def _shutdown_runtime_resources():
             logger.exception("No se pudo cerrar recursos de streaming correctamente")
 
     try:
-        preview_renderer.shutdown()
-    except Exception:
-        logger.exception("No se pudo cerrar preview_renderer correctamente")
-
-    try:
-        from .audio_cache import stop as _audio_cache_stop
-    except ImportError:
-        from audio_cache import stop as _audio_cache_stop
-    try:
-        _audio_cache_stop()
-    except Exception:
-        logger.exception("No se pudo detener el thread de evicción de audio_cache")
-
-    try:
         ref_lib.shutdown()
     except Exception:
         logger.exception("No se pudo detener reference_library watcher correctamente")
@@ -795,18 +784,26 @@ async def resolve_input_source(file: Optional[UploadFile], library_id: Optional[
 # **params) explota con "unexpected keyword argument" y el job de auto-master
 # termina siempre en status=error. Se convierte lineal->dB (20*log10) y se
 # renombra a la clave real que el motor espera.
+_AI_LINEAR_TO_DB_PARAMS = {
+    "comp_threshold": "comp_threshold_db",
+    "mb_low_threshold": "mb_low_threshold_db",
+    "mb_mid_threshold": "mb_mid_threshold_db",
+    "mb_high_threshold": "mb_high_threshold_db",
+}
+
+
 def _fix_ai_decision_params(decision: dict) -> dict:
     """Normaliza el dict que devuelve decide_mastering() a los nombres/escala
-    reales que acepta process_audio() (ver ai_assistant.AI_LINEAR_TO_DB_PARAMS).
-
-    Implementación canónica en ai_assistant.fix_ai_decision_params — éste es un
-    wrapper que conserva el nombre local (antes había tres copias de esta
-    función: acá, en ai.py y en routers/ai.py)."""
-    try:
-        from . import ai_assistant as _aia
-    except ImportError:
-        import ai_assistant as _aia
-    return _aia.fix_ai_decision_params(decision)
+    reales que acepta process_audio() (ver _AI_LINEAR_TO_DB_PARAMS)."""
+    fixed = dict(decision)
+    for linear_key, db_key in _AI_LINEAR_TO_DB_PARAMS.items():
+        if linear_key in fixed:
+            linear_val = fixed.pop(linear_key)
+            try:
+                fixed[db_key] = round(20.0 * math.log10(max(float(linear_val), 1e-6)), 2)
+            except (TypeError, ValueError):
+                pass
+    return fixed
 
 
 def _get_input_duration(input_path: str) -> Optional[float]:
@@ -1121,19 +1118,6 @@ app.include_router(create_library_router(
 app.include_router(create_reference_library_router(
     reference_library_module=ref_lib,
     reference_library_dir=REFERENCE_LIBRARY_DIR,
-    current_user_dependency=get_current_user,
-), dependencies=[Depends(get_current_user)])
-# Modo Álbum/EP (recomendación LANDR-gap #3): consistencia de loudness entre
-# pistas de la librería — plan + render nivelado en PROCESSED_DIR.
-app.include_router(create_album_router(
-    library_module=library,
-    library_dir=LIBRARY_DIR,
-    processed_dir=PROCESSED_DIR,
-    current_user_dependency=get_current_user,
-), dependencies=[Depends(get_current_user)])
-# Chequeo de entrega por plataforma (recomendación LANDR-gap #5): simulación
-# del normalizador de streaming sobre las métricas del master.
-app.include_router(create_delivery_router(
     current_user_dependency=get_current_user,
 ), dependencies=[Depends(get_current_user)])
 # dashboard mezcla un GET normal con un WebSocket — el WS no puede llevar

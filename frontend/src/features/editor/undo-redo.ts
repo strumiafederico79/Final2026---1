@@ -1,6 +1,7 @@
 import { lgmdm } from '../../core/lgmdm';
 // undo-redo.ts — history panel
 // Exposes window.LGMDM.undo.{manager, undoLastChange, redoLastChange, toggleHistoryPanel}.
+import { getPrefersReducedMotion } from '../../core/utils';
 import { showToast } from '../../core/ui';
 import { openModal, closeModal, isModalOpen } from '../../core/modal-helper';
 
@@ -322,6 +323,7 @@ function listItemStyle(): string {
     'width: 100%',
   ].join('; ');
 }
+
 /** Build the history panel once and append it to <body>. Re-runs subscribe
  *  to the manager (detaching any previous subscription first so re-creating
  *  the panel never leaks listeners). Returns the panel element. */
@@ -333,7 +335,7 @@ function createHistoryPanel(): HTMLDivElement {
   const panel = document.createElement('div');
   panel.id = 'history-panel';
   panel.className = 'history-panel';
-  /* estilos del panel en css/components/lgmdm.css (.history-panel) */
+  /* remaining runtime styles are defined in lgmdm.css */
   panel.dataset.historyPanel = 'true';
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
@@ -403,10 +405,18 @@ function createHistoryPanel(): HTMLDivElement {
         try {
           const li = document.createElement('button');
           li.type = 'button';
-          li.className = 'history-panel__item';
+          li.style.cssText = listItemStyle();
           li.textContent = `• ${item.label}`;
           li.setAttribute('aria-label', `Deshacer: ${item.label}`);
           li.addEventListener('click', undoLastChange);
+          if (!getPrefersReducedMotion()) {
+            li.addEventListener('mouseenter', () => {
+              li.style.background = 'var(--ui-border)';
+            });
+            li.addEventListener('mouseleave', () => {
+              li.style.background = 'var(--ui-surface-3)';
+            });
+          }
           list.appendChild(li);
         } catch (err) {
           console.error('[undo-redo] render undo item failed:', err);
@@ -418,17 +428,26 @@ function createHistoryPanel(): HTMLDivElement {
     if (history.redo.length > 0) {
       const redoTitle = document.createElement('div');
       redoTitle.textContent = '🔜 Rehacer';
-      redoTitle.className = 'undo-history-title undo-history-title--redo';
+      redoTitle.style.cssText =
+        'font-weight: 600; margin: 12px 0 4px 0; color: var(--ui-good);';
       list.appendChild(redoTitle);
 
       history.redo.slice().reverse().forEach((item) => {
         try {
           const li = document.createElement('button');
           li.type = 'button';
-          li.className = 'history-panel__item';
+          li.style.cssText = listItemStyle();
           li.textContent = `• ${item.label}`;
           li.setAttribute('aria-label', `Rehacer: ${item.label}`);
           li.addEventListener('click', redoLastChange);
+          if (!getPrefersReducedMotion()) {
+            li.addEventListener('mouseenter', () => {
+              li.style.background = 'var(--ui-border)';
+            });
+            li.addEventListener('mouseleave', () => {
+              li.style.background = 'var(--ui-surface-3)';
+            });
+          }
           list.appendChild(li);
         } catch (err) {
           console.error('[undo-redo] render redo item failed:', err);
@@ -439,7 +458,8 @@ function createHistoryPanel(): HTMLDivElement {
     if (history.undo.length === 0 && history.redo.length === 0) {
       const empty = document.createElement('div');
       empty.textContent = 'Sin historial aún';
-      empty.className = 'history-panel__empty';
+      empty.style.cssText =
+        'color: var(--ui-muted); text-align: center; padding: 16px 0;';
       list.appendChild(empty);
     }
   });

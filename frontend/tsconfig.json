@@ -41,6 +41,6 @@
     "declaration": false,
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src/**/*.ts", "vite.config.ts"],
+  "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "upstream-frontend"]
 }

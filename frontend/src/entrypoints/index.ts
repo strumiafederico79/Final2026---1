@@ -65,7 +65,6 @@ import '../features/ai/assistant'; // AI panel: /ai/status, /ai/chat, /analysis 
 // Antes eager siempre (~78KB de fuente) para una pestaña no-default.
 // audio-tap/master-console leen LGMDM.mixerEngine con ?. (null-safe).
 import '../features/theme/switcher';
-import '../features/ui/toast';
 import { initFocusDim } from '../features/ui/focus-dim';
 import '../features/presets/save'; // exposes window.saveCurrentPreset
 import '../features/presets/voice-mode'; // modo voz hablada: precarga perfil podcast en los controles (usa applyPresetToUI de params-builder)

@@ -1,5 +1,5 @@
 import { lgmdm } from '../../core/lgmdm';
-import { client } from '../../core/api';
+import { apiUrl, client } from '../../core/api';
 import { showToast } from '../../core/ui';
 import { ensureCadenaFragment, isCadenaInjected } from '../workspace/cadena-fragment';
 // voice-mode.ts — Modo "Voz hablada" (podcast), roadmap #14 (parte front).
@@ -9,9 +9,8 @@ import { ensureCadenaFragment, isCadenaInjected } from '../workspace/cadena-frag
 // modo como activo. SOLO PRE-CARGA: despues el usuario retoca lo que
 // quiera (el modo no bloquea ni re-aplica nada).
 //
-// TODO: lee GET /voice/preset (canonico); fallback al const local.
-// Mientras tanto los defaults viven en VOICE_PROFILE_DEFAULTS y
-// loadVoiceProfile() INTENTA el fetch y cae al const si falla.
+// Lee GET /voice/preset (canónico); fallback al const local
+// VOICE_PROFILE_DEFAULTS si el endpoint no está disponible.
 
 // ── Perfil canonico del modo voz hablada ───────────────────────
 // Claves = parametros del POST /master / preview (mapa inverso en
@@ -48,7 +47,7 @@ export interface VoiceProfile {
  * (404/red) cae al const local. Respuesta esperada: {preset, meta}. */
 export async function loadVoiceProfile(): Promise<VoiceProfile> {
   try {
-    const res = await client.get('/voice/preset', { timeoutMs: 5000, maxRetries: 0 });
+    const res = await client.get(apiUrl('/voice/preset'), { timeoutMs: 5000, maxRetries: 0 });
     if (res.ok) {
       const data = (await res.json()) as Record<string, unknown>;
       if (data && typeof data === 'object' && Object.keys(data).length) {

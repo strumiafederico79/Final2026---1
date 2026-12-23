@@ -31,13 +31,14 @@ de filtro, etc.) no mueva la respuesta sin que el test lo pinte:
 """
 import numpy as np
 import pytest
+from scipy.signal import resample_poly, sosfilt
 
 from mastering import (
+    _NS_COEFF_HIGH_SHELF,
+    _NS_COEFFS_F_WEIGHTED,
     _design_low_shelf_sos,
     _downsample_gr_curve,
     _noise_shaped_dither,
-    _NS_COEFF_HIGH_SHELF,
-    _NS_COEFFS_F_WEIGHTED,
     _soft_knee_gain_reduction_np,
     audio_clipper,
     decode_ms,
@@ -50,7 +51,6 @@ from mastering import (
     stereo_enhancer,
     true_peak_dbfs,
 )
-from scipy.signal import sosfilt, resample_poly
 
 SR = 44100
 
@@ -213,7 +213,6 @@ def test_dither_shaped_inband_not_above_tpdf_plus_3():
     in-band; f_weighted: −5.9 dB in-band (ver spec en mastering.py).
     """
     zeros = np.zeros(2 * SR)
-    lsb = 2.0 / (2 ** 16)
 
     def inband_db(out):
         n = len(out)
@@ -388,20 +387,20 @@ def test_stereo_enhancer_haas_itd():
     out = stereo_enhancer(sig, SR, width=1.0, bass_mono_freq=120.0, haas_delay_ms=haas_ms)
     # Centrar (cortar 200 ms de bordes: transitorios del HPF fase cero).
     m = int(0.2 * SR)
-    l, r = out[0][m:-m], -out[1][m:-m]
-    l -= l.mean()
-    r -= r.mean()
-    corr = np.correlate(l, r, mode="full")
-    lag = int(np.argmax(corr)) - (len(l) - 1)
-    # r es l retrasado `delay` muestras: np.correlate da lag = −delay.
+    left, right = out[0][m:-m], -out[1][m:-m]
+    left -= left.mean()
+    right -= right.mean()
+    corr = np.correlate(left, right, mode="full")
+    lag = int(np.argmax(corr)) - (len(left) - 1)
+    # right es left retrasado `delay` muestras: np.correlate da lag = −delay.
     assert abs(abs(lag) - delay) <= 1, f"ITD del side: |{lag}| muestras (esperado {delay})"
     # Sin Haas: lag 0.
     out0 = stereo_enhancer(sig, SR, width=1.0, bass_mono_freq=120.0, haas_delay_ms=0.0)
-    l0, r0 = out0[0][m:-m], -out0[1][m:-m]
-    l0 -= l0.mean()
-    r0 -= r0.mean()
-    corr0 = np.correlate(l0, r0, mode="full")
-    lag0 = int(np.argmax(corr0)) - (len(l0) - 1)
+    left0, right0 = out0[0][m:-m], -out0[1][m:-m]
+    left0 -= left0.mean()
+    right0 -= right0.mean()
+    corr0 = np.correlate(left0, right0, mode="full")
+    lag0 = int(np.argmax(corr0)) - (len(left0) - 1)
     assert abs(lag0) <= 1, f"sin Haas el lag debe ser 0 (fue {lag0})"
 
 

@@ -13,11 +13,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-try:
-    from ..responses import SelfCleaningFileResponse
-except ImportError:  # pragma: no cover - direct uvicorn app:app execution
-    from responses import SelfCleaningFileResponse
-
 logger = logging.getLogger(__name__)
 
 
@@ -36,7 +31,6 @@ PITCH_JOB_TTL_SECONDS = 3600  # 1 hora
 _PITCH_JOBS_LOCK = threading.RLock()
 
 
-# ── FIX F4: persistencia del registry (tmp + os.replace) ────────────────────
 # Antes PITCH_JOBS vivía solo en RAM: cada reinicio lo vaciaba y los
 # pitch_out_*.wav quedaban huérfanos permanentes (26 archivos verificados en
 # uploads/, Dec 11→Dec 19). Ahora el registry persiste junto a uploads/ y
@@ -59,6 +53,8 @@ def _pitch_registry_path() -> str:
     )
     os.makedirs(upload_dir, exist_ok=True)
     return os.path.join(upload_dir, ".pitch_jobs.json")
+
+
 def _save_pitch_registry() -> None:
     """Escritura atómica (tmp + replace) del registry completo."""
     with _PITCH_JOBS_LOCK:
@@ -75,8 +71,11 @@ def _save_pitch_registry() -> None:
         except OSError:
             pass
         logger.warning("No se pudo persistir el registry de pitch jobs en %s", path, exc_info=True)
+
+
 def _load_pitch_registry() -> None:
     """Carga el registry persistido (recovery de arranque, F4).
+
     Reglas: (a) solo se reviven jobs DENTRO del TTL (un job vencido no tiene
     sentido: su archivo lo barre el sweep de órfanos de uploads/); (b) un
     job "done" cuyo archivo ya no existe se descarta (el FE verá 404 y el
@@ -109,12 +108,16 @@ def _load_pitch_registry() -> None:
                     continue  # resultado ya no está en disco: descartar
             if job_id not in PITCH_JOBS:
                 PITCH_JOBS[job_id] = job
+
+
 def recover_pitch_jobs() -> None:
     """FIX F4: recovery idempotente de arranque (la llama _run_startup_recovery
     de app.py): carga el registry persistido y barre los jobs vencidos
     (antes el sweep solo corría al llegar UN job pitch nuevo)."""
     _load_pitch_registry()
     _sweep_expired_pitch_jobs()
+
+
 def _combine_references_weighted(ref_paths, weights, upload_dir) -> str:
     """Combina N referencias en un único WAV por promedio ponderado.
 
@@ -175,7 +178,7 @@ def _sweep_expired_pitch_jobs() -> None:
         except OSError:
             pass
     if expired_paths:
-        _save_pitch_registry()  # FIX F4: persistir la remoción
+        _save_pitch_registry()  # el estado persistido refleja la remoción
 
 
 def _update_pitch_job(job_id: str, **updates) -> None:
@@ -183,7 +186,7 @@ def _update_pitch_job(job_id: str, **updates) -> None:
         job = PITCH_JOBS.get(job_id)
         if job is not None:
             job.update(updates)
-            _save_pitch_registry()  # FIX F4: el estado persiste el change
+    _save_pitch_registry()  # el job en curso sobrevive a un reinicio
 
 
 # Cache de parámetros válidos de `process_audio`, computada una sola vez.
@@ -271,6 +274,7 @@ def _merge_query_params(params: dict, query_params) -> dict:
 # endpoints /master ya arman su dict `params` en esta capa.
 def _apply_voice_mode(params: dict) -> dict:
     """Aplica el preset de voz hablada como BASE del dict params.
+
     Semántica del merge: el usuario GANA en todo, EXCEPTO el techo del
     limitador (limiter_ceiling / ceiling_db): ahí el preset actúa como techo
     de seguridad y se toma el MÍNIMO entre lo que trae el request y el techo
@@ -279,6 +283,7 @@ def _apply_voice_mode(params: dict) -> dict:
     -0.3 dB que nadie "pidió" explícitamente; si pisara el preset, el modo
     voz masterizaría más caliente de lo que promete. Un techo MÁS estricto
     pedido por el usuario siempre se respeta.
+
     Reconoce ``voice_mode`` (bool) o ``mode`` == "voice"/"voz". Ambas keys se
     consumen (no llegan a process_audio, que las desconoce).
     """
@@ -293,14 +298,17 @@ def _apply_voice_mode(params: dict) -> dict:
         enabled = bool(raw)
     if not enabled:
         return params
+
     try:
         from ..voice_profile import merge_voice_over_params
     except ImportError:  # pragma: no cover - ejecucion directa uvicorn app:app
         from voice_profile import merge_voice_over_params
+
     preset = merge_voice_over_params()
     # Usuario gana: las keys explícitas (no None) del request pisan el preset.
     explicit = {k: v for k, v in params.items() if v is not None}
     merged = {**preset, **explicit}
+
     # Techo de seguridad (ver docstring): se normaliza ceiling_db (dB) y
     # limiter_ceiling (lineal) a un único limiter_ceiling = min(...), y se
     # elimina ceiling_db para que _run_mastering_sync no re-pise el techo
@@ -325,6 +333,8 @@ def _apply_voice_mode(params: dict) -> dict:
     if techos:
         merged["limiter_ceiling"] = min(techos)
     return merged
+
+
 async def _run_mastering_sync(
     file: Optional[UploadFile],
     params: dict,
@@ -406,9 +416,11 @@ async def _run_mastering_sync(
                 import soundfile as _sf
 
                 from mastering import measure_lufs_integrated as _measure_lufs
+
                 _sr = _sf.info(path).samplerate
                 _audio, _ = _sf.read(path)
                 return _measure_lufs(_audio, _sr)
+
             # También el read completo del WAV va al threadpool (FIX A3).
             _lufs = await run_in_threadpool(_measure_output_lufs, output_path)
             if _lufs is not None:
@@ -461,7 +473,6 @@ def create_router(**dependencies):
         platform_target: str = Query(None, description="spotify|youtube|apple_music|tidal|club|cd"),
         output_format: str = Form("wav", pattern="^(wav|flac|mp3)$"),
         output_bit_depth: int = Query(24, description="Bit depth de salida (WAV/FLAC): 16, 24 o 32 (float). Se aplica dither TPDF si baja de 32."),
-        voice_mode: bool = Query(False, description="Roadmap #14: modo voz hablada — aplica el preset de voz (voice_profile.py) como base sobre el preset elegido; los params del request ganan."),
         mb_low_crossover: float = Query(None, ge=20.0, le=2000.0),
         mb_high_crossover: float = Query(None, ge=500.0, le=20000.0),
         mb_low_threshold_db: float = Query(None, ge=-60.0, le=0.0),
@@ -506,13 +517,6 @@ def create_router(**dependencies):
         if input_gain_db is not None:
             params["input_gain_db"] = input_gain_db
 
-        # Roadmap #14: modo voz hablada. El preset de voz se aplica como base
-        # ENCIMA del preset elegido (voz es la base más específica; los
-        # overrides del request siguen ganando — ver _apply_voice_mode).
-        if voice_mode:
-            params["voice_mode"] = True
-        params = _apply_voice_mode(params)
-
         # Sync: ejecutar el mastering ahora y devolver el WAV. Antes este endpoint
         # respondía JSON con job_id (engañoso bajo el nombre /master/preset).
         return await _run_mastering_sync(file, params)
@@ -526,7 +530,6 @@ def create_router(**dependencies):
         platform_target: str = Query(None, description="spotify|youtube|apple_music|tidal|club|cd"),
         output_format: str = Form("wav", pattern="^(wav|flac|mp3)$"),
         output_bit_depth: int = Query(24, description="Bit depth de salida (WAV/FLAC): 16, 24 o 32 (float). Se aplica dither TPDF si baja de 32."),
-        voice_mode: bool = Query(False, description="Roadmap #14: modo voz hablada — aplica el preset de voz (voice_profile.py) como base; los params del request ganan."),
         loudness_target: Optional[float] = Query(None, ge=-30.0, le=-4.0, description="Si se especifica fija el LUFS de salida a este valor."),
         mb_low_crossover: float = Query(None, ge=20.0, le=2000.0),
         mb_high_crossover: float = Query(None, ge=500.0, le=20000.0),
@@ -611,13 +614,6 @@ def create_router(**dependencies):
             if val is not None and k not in params:
                 params[k] = val
 
-        # Roadmap #14: modo voz hablada. voice_mode llega como query param
-        # (declarado arriba); el filtro por firma de process_audio lo
-        # descartaría, así que se re-inyecta antes del merge.
-        if voice_mode:
-            params["voice_mode"] = True
-        params = _apply_voice_mode(params)
-
         jobs = dependencies.get("jobs")
         run_mastering_job = dependencies.get("run_mastering_job")
         upload_dir = dependencies.get("UPLOAD_DIR")
@@ -655,10 +651,14 @@ def create_router(**dependencies):
         # P3-2: `headroom_db` eliminado (no existe en process_audio; el
         # filtro de kwargs lo descartaba siempre — parámetro muerto).
         ceiling_db: float = Query(-0.3, ge=-1.0, le=0.0),
-        voice_mode: bool = Query(False, description="Roadmap #14: modo voz hablada — aplica el preset de voz (voice_profile.py) como base; los params del request ganan."),
+        voice_mode: bool = Query(False, description="Modo voz hablada: aplica el preset de voz (voice_profile.py) como base; los params del request ganan."),
     ):
         params = {"output_format": output_format, "output_bit_depth": output_bit_depth,
                   "ceiling_db": ceiling_db}
+        # Modo voz hablada: preset de voz como base (ver _apply_voice_mode).
+        if voice_mode:
+            params["voice_mode"] = True
+        params = _apply_voice_mode(params)
         if loudness_target is not None:
             params["loudness_target"] = loudness_target
         if platform_target:
@@ -672,13 +672,6 @@ def create_router(**dependencies):
         #    descartaba silenciosamente (masterizaba con defaults).
         _merge_query_params(params, request.query_params)
 
-        # Roadmap #14: modo voz hablada. voice_mode se declara arriba porque
-        # _merge_query_params solo copia kwargs de process_audio (lo
-        # descartaría); el merge usa el preset como base y deja que los
-        # params del usuario ganen.
-        if voice_mode:
-            params["voice_mode"] = True
-        params = _apply_voice_mode(params)
         # FIX 2: aceptar `library_id` sin `file` (flujo desde la librería).
         resolve_input = dependencies.get("resolve_input_source")
         if file is None:
@@ -817,15 +810,14 @@ def create_router(**dependencies):
             "progress": 0,
             "stage": "En cola",
         })
+        # Modo voz hablada: preset de voz como base; los overrides del
+        # request siguen ganando (ver _apply_voice_mode).
+        params = _apply_voice_mode(params)
         background_tasks.add_task(run_reference_job, job_id, input_path, reference_path, params)
         return {"job_id": job_id, "status": "queued", "poll_url": f"/job/{job_id}"}
 
     # ─── /master/reference/sync ───────────────────────────────────────
-    # DECISIÓN (WS9/endpoints huérfanos): se MANTIENE como API backend-only.
-    # El FE usa el async /master/reference con polling, pero el smoke test
-    # (skills/run-lgmdm-studio/driver.mjs) y clientes sync externos dependen
-    # de esta ruta; `deprecated=True` la marca en OpenAPI sin romperla.
-    @router.post("/master/reference/sync", tags=["Mastering"], dependencies=[Depends(get_current_user)], deprecated=True)
+    @router.post("/master/reference/sync", tags=["Mastering"], dependencies=[Depends(get_current_user)])
     async def master_with_reference_sync(
         file: UploadFile = File(...),
         reference_file: UploadFile = File(...),
@@ -960,9 +952,7 @@ def create_router(**dependencies):
         }
 
     # ─── /master/normalize ─────────────────────────────────────────────
-    # DECISIÓN: se mantiene backend-only (deprecated en OpenAPI); el FE
-    # usa /master/normalize/sync. Ver nota en /master/reference/sync.
-    @router.post("/master/normalize", tags=["Mastering"], dependencies=[Depends(get_current_user)], deprecated=True)
+    @router.post("/master/normalize", tags=["Mastering"], dependencies=[Depends(get_current_user)])
     async def master_normalize(
         background_tasks: BackgroundTasks,
         file: UploadFile = File(...),
@@ -1073,7 +1063,7 @@ def create_router(**dependencies):
                 "mode": mode,
                 "scale": scale,
             }
-            _save_pitch_registry()  # FIX F4: el job en curso sobrevive a un reinicio
+            _save_pitch_registry()
         background_tasks.add_task(
             _run_pitch_job, job_id, file, mode, scale, corrections,
             input_data=input_data, input_filename=input_filename,
@@ -1099,7 +1089,6 @@ def create_router(**dependencies):
                     pass
             with _PITCH_JOBS_LOCK:
                 PITCH_JOBS.pop(job_id, None)
-            _save_pitch_registry()
             raise HTTPException(404, "Pitch job expired")
         status = job.get("status")
         if status == "processing":
@@ -1107,7 +1096,6 @@ def create_router(**dependencies):
         if status == "error":
             with _PITCH_JOBS_LOCK:
                 PITCH_JOBS.pop(job_id, None)
-            _save_pitch_registry()
             raise HTTPException(500, job.get("error", "Pitch correction failed"))
         if status == "done":
             path = job.get("path")

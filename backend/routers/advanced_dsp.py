@@ -48,6 +48,7 @@ try:
         process_audio_with_reference,
         short_term_loudness_and_lra,
     )
+
     # FIX A2: la rama paquete también debe importar _validate_audio_magic_bytes
     # (la usan los 10 endpoints /dsp/*; sin esto, NameError en todo /dsp/*).
     from ..validation_utils import _validate_audio_magic_bytes, validate_audio_file
@@ -73,7 +74,6 @@ except ImportError:
         short_term_loudness_and_lra,
     )
     from validation_utils import _validate_audio_magic_bytes, validate_audio_file
-    from responses import SelfCleaningFileResponse
 
 logger = logging.getLogger("advanced_dsp_router")
 
@@ -236,7 +236,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
 
             await run_in_threadpool(_process)
             audio_out, sr_out = _read_audio_for_dsp(tmp_out)
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 tmp_out,
                 media_type="audio/wav",
                 filename=f"tamed_{file.filename}",
@@ -279,7 +279,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
 
             await run_in_threadpool(_process)
             audio_out, sr_out = _read_audio_for_dsp(tmp_out)
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 tmp_out,
                 media_type="audio/wav",
                 filename=f"inflated_{file.filename}",
@@ -332,7 +332,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
 
             await run_in_threadpool(_process)
             audio_out, sr_out = _read_audio_for_dsp(tmp_out)
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 tmp_out,
                 media_type="audio/wav",
                 filename=f"phantom_sub_{file.filename}",
@@ -377,7 +377,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
 
             await run_in_threadpool(_process)
             audio_out, sr_out = _read_audio_for_dsp(tmp_out)
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 tmp_out,
                 media_type="audio/wav",
                 filename=f"iso_{file.filename}",
@@ -445,7 +445,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
                     hdrs["X-Reference-Match"] = f"{float(mp):.2f}"
             except Exception:
                 pass
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 out_path,
                 media_type="audio/wav",
                 filename=f"matched_{target_file.filename}",
@@ -513,7 +513,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
 
             await run_in_threadpool(_process)
             audio_out, sr_out = _read_audio_for_dsp(tmp_out)
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 tmp_out,
                 media_type="audio/wav",
                 filename=f"unmasked_{masking_stem.filename}",
@@ -649,7 +649,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
             hdrs["X-Freq-Hz"] = f"{freq_hz:.2f}"
             hdrs["X-Angle-Deg"] = f"{angle_deg:.2f}"
             hdrs["X-Q"] = f"{q:.4f}"
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 tmp_out,
                 media_type="audio/wav",
                 filename=f"phase_rotated_{file.filename}",
@@ -709,7 +709,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
                 audio, sr = _read_audio_for_dsp(tmp_in)
                 _write_audio_from_dsp(tmp_out, audio, sr)
                 hdrs = {"X-Tilt-DB": "0.00", "X-Pivot-Hz": f"{pivot_hz:.2f}"}
-                return SelfCleaningFileResponse(
+                return FileResponse(
                     tmp_out,
                     media_type="audio/wav",
                     filename=f"tilt_passthrough_{file.filename}",
@@ -747,7 +747,7 @@ def create_advanced_dsp_router(*, upload_dir: str = None, processed_dir: str = N
             hdrs = _dsp_headers(audio_out, sr_out)
             hdrs["X-Tilt-DB"] = f"{tilt_db:.2f}"
             hdrs["X-Pivot-Hz"] = f"{pivot_hz:.2f}"
-            return SelfCleaningFileResponse(
+            return FileResponse(
                 tmp_out,
                 media_type="audio/wav",
                 filename=f"tilted_{file.filename}",

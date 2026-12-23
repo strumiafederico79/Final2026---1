@@ -473,14 +473,10 @@ export class ReverbWidget {
       reverb_type: this._values.reverb_type,
     };
     window.dispatchEvent(new CustomEvent('reverb-generate-ir', { detail: payload }));
-    const toast = lgmdm().ui?.showToast;
-    if (typeof toast === 'function') {
-      toast(
-        `Generando IR ${this._values.reverb_type} (room=${payload.room_size.toFixed(2)}, decay=${payload.decay_sec.toFixed(2)}s)…`,
-        'info',
-        2500,
-      );
-    }
+    this._toast(
+      `Generando IR ${this._values.reverb_type} (room=${payload.room_size.toFixed(2)}, decay=${payload.decay_sec.toFixed(2)}s)…`,
+      'info',
+    );
   }
 
   private _emitApply(): void {
@@ -492,10 +488,13 @@ export class ReverbWidget {
       reverb_type: this._values.reverb_type,
     };
     window.dispatchEvent(new CustomEvent('reverb-apply', { detail: payload }));
+    this._toast('Reverb aplicado.', 'success');
+  }
+
+  /** Toast del widget (2 líneas de boilerplate en cada emisor → 1 helper). */
+  private _toast(msg: string, type: 'info' | 'success'): void {
     const toast = lgmdm().ui?.showToast;
-    if (typeof toast === 'function') {
-      toast('Reverb aplicado.', 'success', 2500);
-    }
+    if (typeof toast === 'function') toast(msg, type, 2500);
   }
 
   private _drawSpectrogram(): void {

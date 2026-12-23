@@ -992,7 +992,7 @@ function startReferencePolling(jobId: string): void {
           abBtn.dataset.refAbWired = 'true';
           abBtn.addEventListener('click', async () => {
             btnEl.disabled = true;
-            btnEl.textContent = 'Cargando master…';
+            btnEl.textContent = 'Cargando master...';
             try {
               const resp = await api.client.get(st.downloadUrl || '');
               if (!resp.ok) throw new Error('Error descargando master');
@@ -1001,7 +1001,7 @@ function startReferencePolling(jobId: string): void {
                 await window.setupABPlayer(masterBlob, data.ab_loudness_match ?? undefined);
                 const wrap = reqInput('previewAudioWrap', '08-reference-mastering');
                 if (wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                btnEl.textContent = '⇄ A/B activo (ver preview arriba)';
+                btnEl.textContent = '↻ A/B activo (ver preview arriba)';
               } else {
                 throw new Error('No se pudo preparar el A/B autenticado.');
               }
@@ -1011,14 +1011,8 @@ function startReferencePolling(jobId: string): void {
               console.debug('A/B error:', e);
               lgUi().showToast?.((e as Error).message || 'Error al cargar master', 'error');
             }
-          } catch (e) {
-            btnEl.textContent = '⚠ Reintentar A/B';
-            btnEl.disabled = false;
-            console.debug('A/B error:', e);
-            lgUi().showToast?.((e as Error).message || 'Error al cargar master', 'error');
-          }
-        });
-      }
+          });
+        }
 
         const rBtn = reqButton('btnReport', '08-reference-mastering');
         rBtn.style.display = 'block';

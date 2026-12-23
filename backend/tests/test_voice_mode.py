@@ -29,7 +29,6 @@ from voice_profile import (
     merge_voice_over_params,
 )
 
-
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 def _voz_sintetica(dur: float = 4.0, sr: int = 22050, seed: int = 7, amp: float = 0.65) -> np.ndarray:

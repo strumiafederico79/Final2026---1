@@ -100,7 +100,7 @@ def create_router(**dependencies):
     # pasada e ignoraba iterative_eq_passes/match_crest).
     global iterative_eq_matching, match_crest_factor
     global StemParams, MixParams, process_stem, mix_and_master
-    global normalize_by_lufs, run_normalize_job, run_mix_job
+    global normalize_by_lufs, run_normalize_job
     global _crop_preview, _ensure_stereo, _get_input_duration
     global _match_length
     # FIX ruff F821: agregar globals que se usan pero no estaban declarados.
@@ -153,12 +153,6 @@ def create_router(**dependencies):
     mix_and_master = dependencies["mix_and_master"]
     normalize_by_lufs = dependencies["normalize_by_lufs"]
     run_normalize_job = dependencies["run_normalize_job"]
-    # FIX F2: run_mix_job (mix_and_master es DSP pesado) pasa por el mismo
-    # tracking + tope de concurrencia que los job_runners de app.py.
-    # _lgmdm_tracked evita doble wrap si create_router vuelve a correr.
-    _wrap_job_runner = dependencies.get("run_tracked")
-    if callable(_wrap_job_runner) and not getattr(run_mix_job, "_lgmdm_tracked", False):
-        run_mix_job = _wrap_job_runner(run_mix_job)
     _crop_preview = dependencies["_crop_preview"]
     _ensure_stereo = dependencies["_ensure_stereo"]
     _get_input_duration = dependencies["_get_input_duration"]
@@ -259,64 +253,6 @@ def run_mix_job(job_id, stem_paths, sr, s_params_dict, m_params_dict, cleanup_pa
                 pass
 
 
-# ── WS8: heartbeat ping/pong a nivel aplicación ─────────────────────────────
-# Antes el backend no tenía handler: el FE mandaba {"event":"ping"} cada 15s
-# en el vacío y medía vida solo por tráfico entrante (activity-based), porque
-# durante el cómputo (matching/chunks en threadpool) nadie leía el socket.
-# Ahora el server responde {"event":"pong"} en las tres fases del handler:
-# config (antes del JSON útil), upload (loops de bytes) y streaming (poll
-# entre chunks vía _ws_poll_ping). El FE conserva su watchdog, pero ahora un
-# `pong` es señal explícita de vida y actualiza la actividad en onmessage.
-async def _ws_receive_config(websocket: WebSocket) -> dict:
-    """Primer mensaje útil del cliente, respondiendo pings previos.
-
-    El heartbeat del FE arranca al abrir el socket; si un ping llega antes
-    que la config, se responde pong y se sigue esperando la config en vez de
-    interpretarla como config vacía (session_id=None → error espurio).
-    """
-    while True:
-        message = await websocket.receive()
-        if message.get("type") == "websocket.disconnect":
-            raise WebSocketDisconnect()
-        text = message.get("text")
-        if text is None:
-            continue
-        data = json.loads(text)
-        if isinstance(data, dict) and data.get("event") == "ping":
-            await websocket.send_json({"event": "pong"})
-            continue
-        return data
-
-
-async def _ws_poll_ping(websocket: WebSocket, timeout: float = 0.05) -> None:
-    """Poll no bloqueante entre chunks: responde ping y detecta disconnect.
-
-    En fase streaming el único mensaje legítimo del cliente es el ping de
-    heartbeat (la config ya se leyó y no hay uploads en curso); cualquier
-    otro texto/binario rezagado se ignora. Un disconnect levanta
-    WebSocketDisconnect, que los handlers ya capturan para cortar el stream.
-    """
-    try:
-        message = await asyncio.wait_for(websocket.receive(), timeout=timeout)
-    except asyncio.TimeoutError:
-        return
-    if message.get("type") == "websocket.disconnect":
-        raise WebSocketDisconnect()
-    text = message.get("text")
-    if text:
-        try:
-            ctrl = json.loads(text)
-        except Exception:
-            return
-        if isinstance(ctrl, dict) and ctrl.get("event") == "ping":
-            await websocket.send_json({"event": "pong"})
-
-
-# DECISIÓN (WS9): /ws/master-stream se MANTIENE como endpoint backend-only,
-# sin consumer en el FE por diseño (el preview en vivo usa /preview +
-# /preview/meters polling en preview-controller.ts). Comparte el motor
-# (master_stream_to_pcm16) con /ws/ref-stream y puede servir a clientes
-# externos; listarlo en backend_only de GET / deja la decisión explícita.
 @router.websocket("/ws/master-stream")
 async def ws_master_stream(websocket: WebSocket):
     token = extract_ws_token(websocket)
@@ -431,9 +367,6 @@ async def ws_master_stream(websocket: WebSocket):
                         ctrl = json.loads(message["text"])
                     except Exception:
                         ctrl = {}
-                    if ctrl.get("event") == "ping":
-                        await websocket.send_json({"event": "pong"})
-                        continue
                     # "upload_complete" = flujo viejo; "params_only" = flujo nuevo con caché
                     if ctrl.get("event") in ("upload_complete", "params_only"):
                         break
@@ -595,7 +528,6 @@ async def ws_master_stream(websocket: WebSocket):
                 return _SENTINEL
 
         while True:
-            await _ws_poll_ping(websocket)
             # Aplicar gain LUFS en cuanto esté listo (sin bloquear el stream)
             # BUGFIX: antes se recreaba chunk_gen, lo que causaba repetición/pérdida de chunks.
             # Ahora solo almacenamos el gain y lo aplicamos al PCM ya generado.
@@ -739,6 +671,55 @@ def _crop_ref_preview(audio: np.ndarray, sr: int,
     end_sample = min(start_sample + int(duration_sec * sr), total)
     return audio[:, start_sample:end_sample]
 
+# ── WS8: heartbeat ping/pong a nivel aplicación ─────────────────────────────
+# El FE manda {"event":"ping"} cada 15s; el server responde {"event":"pong"}
+# en las tres fases del handler: config (antes del JSON útil), upload (loops
+# de bytes) y streaming (poll entre chunks vía _ws_poll_ping).
+async def _ws_receive_config(websocket: WebSocket) -> dict:
+    """Primer mensaje útil del cliente, respondiendo pings previos.
+
+    El heartbeat del FE arranca al abrir el socket; si un ping llega antes
+    que la config, se responde pong y se sigue esperando la config en vez de
+    interpretarla como config vacía (session_id=None → error espurio).
+    """
+    while True:
+        message = await websocket.receive()
+        if message.get("type") == "websocket.disconnect":
+            raise WebSocketDisconnect()
+        text = message.get("text")
+        if text is None:
+            continue
+        data = json.loads(text)
+        if isinstance(data, dict) and data.get("event") == "ping":
+            await websocket.send_json({"event": "pong"})
+            continue
+        return data
+
+
+async def _ws_poll_ping(websocket: WebSocket, timeout: float = 0.05) -> None:
+    """Poll no bloqueante entre chunks: responde ping y detecta disconnect.
+
+    En fase streaming el único mensaje legítimo del cliente es el ping de
+    heartbeat (la config ya se leyó y no hay uploads en curso); cualquier
+    otro texto/binario rezagado se ignora. Un disconnect levanta
+    WebSocketDisconnect, que los handlers ya capturan para cortar el stream.
+    """
+    try:
+        message = await asyncio.wait_for(websocket.receive(), timeout=timeout)
+    except asyncio.TimeoutError:
+        return
+    if message.get("type") == "websocket.disconnect":
+        raise WebSocketDisconnect()
+    text = message.get("text")
+    if text:
+        try:
+            ctrl = json.loads(text)
+        except Exception:
+            return
+        if isinstance(ctrl, dict) and ctrl.get("event") == "ping":
+            await websocket.send_json({"event": "pong"})
+
+
 @router.websocket("/ws/ref-stream")
 async def ws_ref_stream(websocket: WebSocket):
     """Preview en tiempo real del match por referencia con sliders de banda."""
@@ -791,6 +772,7 @@ async def ws_ref_stream(websocket: WebSocket):
             crest_amount = float(np.clip(float(cfg.get("crest_amount", 0.35)), 0.0, 1.0))
         except (TypeError, ValueError):
             crest_amount = 0.35
+
         # FIX (recomendación LANDR-gap #2): las 7 etapas de match que antes
         # sólo existían en el render final ahora se aplican al preview (una
         # vez sobre el extracto, mismas funciones de producción — ver
@@ -1145,8 +1127,8 @@ async def ws_ref_stream(websocket: WebSocket):
                 return _SENTINEL
 
         while True:
-            await _ws_poll_ping(websocket)
             item = await run_in_threadpool(_next_ref_chunk)
+            await _ws_poll_ping(websocket)
             if item is _SENTINEL:
                 break
             pcm_bytes, metrics = item
@@ -1164,14 +1146,7 @@ async def ws_ref_stream(websocket: WebSocket):
         pass
     except Exception as e:
         logger.exception("WebSocket error: %s", e)
-        try:
-            await websocket.send_json({"event": "error", "message": "Error interno en el stream"})
-        except Exception:
-            # FIX F10: si la excepción ORIGINAL fue un disconnect (socket ya
-            # cerrado), este send_json lanza RuntimeError que antes quedaba
-            # logueado como un error NUEVO (doble logging por disconnect).
-            # Socket cerrado = no hay a quién avisar: pass.
-            pass
+        await websocket.send_json({"event":"error","message":"Error interno en el stream"})
     finally:
         for p in (tmp_src, tmp_ref):
             if p and os.path.exists(p):
@@ -1262,7 +1237,7 @@ async def ws_mix_stream(websocket: WebSocket):
     """
     await websocket.accept(subprotocol=WS_SUBPROTOCOL)
     try:
-        config_msg = await _ws_receive_config(websocket)
+        config_msg = await websocket.receive_json()
         session_id = config_msg.get("session_id")
         stem_names = config_msg.get("stem_names") or []
         stem_library_ids = config_msg.get("stem_library_ids") or {}
@@ -1368,7 +1343,6 @@ async def ws_mix_stream(websocket: WebSocket):
                 return _SENTINEL
 
         while True:
-            await _ws_poll_ping(websocket)
             item = await run_in_threadpool(_next_chunk)
             if item is _SENTINEL:
                 break
@@ -1382,12 +1356,5 @@ async def ws_mix_stream(websocket: WebSocket):
         pass
     except Exception as e:
         logger.exception("WebSocket error: %s", e)
-        try:
-            await websocket.send_json({"event": "error", "message": "Error interno en el stream"})
-        except Exception:
-            # FIX F10: si la excepción ORIGINAL fue un disconnect (socket ya
-            # cerrado), este send_json lanza RuntimeError que antes quedaba
-            # logueado como un error NUEVO (doble logging por disconnect).
-            # Socket cerrado = no hay a quién avisar: pass.
-            pass
+        await websocket.send_json({"event":"error","message":"Error interno en el stream"})
 

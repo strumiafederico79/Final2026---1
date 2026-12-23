@@ -4,7 +4,7 @@ import { lgmdm } from '../../core/lgmdm';
 import { audioEngine } from '../../core/audio-engine';
 import { audioTap } from '../../core/audio-tap';
 import { cachedEl, invalidateCachedEl } from '../../core/dom';
-import { wsAuthUrl } from '../../core/api';
+import { apiUrl, wsAuthUrl } from '../../core/api';
 import { defaultStemParams, type StemParams } from './mixer-model';
 import { formatDbValue, formatLinearThresholdToDb, genUUID } from '../../core/utils';
 const getGenUUID = genUUID;
@@ -819,7 +819,7 @@ export async function addStemFromLibrary(item: MixerLibraryItem): Promise<void> 
   };
   _freezeStem(state.stems[stemName] as { params: unknown });
   try {
-    const res = await lgApi().client.get(`/mix/stem-library/${item.id}/download`);
+    const res = await lgApi().client.get(apiUrl(`/mix/stem-library/${item.id}/download`));
     if (!res.ok) throw new Error(await res.text());
     const blob = await res.blob();
     const file = new File([blob], item.original_filename || `${stemName}.wav`, { type: blob.type });

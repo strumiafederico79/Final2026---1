@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from job_service import JobService, TERMINAL_JOB_STATUSES, _LOGS_CAP
+from job_service import _LOGS_CAP, TERMINAL_JOB_STATUSES, JobService
 from job_store import JobStore
 
 
