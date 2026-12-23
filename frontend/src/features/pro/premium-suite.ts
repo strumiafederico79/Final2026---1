@@ -83,6 +83,7 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
   const _audioTap = LGMDM.proFeatures?.audioTap;
   if (!_audioTap) throw new Error('[premium-suite] proFeatures.audioTap bridge no disponible');
   const ensureAudioTap = _audioTap.ensure;
+  const ensurePremiumBranch = _audioTap.ensurePremiumBranch; // rama goniómetro/bandas lazy
   const teardownAudioTap = _audioTap.teardown;
   const _bandSpecs: readonly BandSpec[] = _audioTap.bandSpecs;
 
@@ -1055,6 +1056,9 @@ import '../../../css/widgets/pro-widgets-v2.css'; // lazy con este chunk (antes 
       ctx.fillText('Reproducí la pista en la consola', cssSize / 2, cssSize / 2 + 12);
       ctx.fillText('para ver el goniómetro en vivo.', cssSize / 2, cssSize / 2 + 28);
     } else {
+      // Goniómetro + bandas viven en la rama lazy del tap: crearla acá la
+      // primera vez que este visualizador corre (idempotente).
+      ensurePremiumBranch?.();
       // Buffers reutilizables (sin allocs en RAF) — Uint8 para los bytes del
       // AnalyserNode, Float32 para el cómputo Pearson en [-1..1].
       const gonioL = tap.analyserGonioL;

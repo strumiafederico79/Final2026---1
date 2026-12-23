@@ -28,12 +28,11 @@ interface AudioTap {
   mediaSource: MediaElementAudioSourceNode | null;
   sourceType: 'custom-node' | 'ab-node' | 'mixer' | 'media-element' | null;
   sourceEl: HTMLAudioElement | null;
-  analyserL: AnalyserNode | null;
-  analyserR: AnalyserNode | null;
+  // Eager (lo consume el master console, siempre visible).
+  analyserWaterfall: AnalyserNode | null;
+  // Rama de la suite premium — lazy, ver ensurePremiumBranch().
   analyserGonioL: AnalyserNode | null;
   analyserGonioR: AnalyserNode | null;
-  analyserWaterfall: AnalyserNode | null;
-  analyserAurora: AnalyserNode | null;
   bandAnalysers: AnalyserNode[][];
   bandFilters: BiquadFilterNode[][];
   ready: boolean;
@@ -44,8 +43,8 @@ interface AudioTap {
 const tap: AudioTap = {
   ctx: null, source: null, splitter: null, masterOut: null,
   mediaSource: null, sourceType: null, sourceEl: null,
-  analyserL: null, analyserR: null, analyserGonioL: null, analyserGonioR: null,
-  analyserWaterfall: null, analyserAurora: null,
+  analyserWaterfall: null,
+  analyserGonioL: null, analyserGonioR: null,
   bandAnalysers: [], bandFilters: [], ready: false,
 };
 
@@ -135,28 +134,53 @@ export function ensureAudioTap(candidate?: AudioNode | HTMLAudioElement): AudioT
   const splitter = ctx.createChannelSplitter(2);
   try { source.connect(splitter); } catch { /* ignore */ }
 
-  // Main stereo analysers (2048 FFT).
+  // audit 2026-12 (real-time audit): eager = solo lo que consume el master
+  // console (siempre visible): scope y waterfall comparten analyserWaterfall.
+  // Eliminados: main L/R (2048) y aurora — 0 consumers, y en Web Audio el FFT
+  // de un AnalyserNode corre en el hilo de audio (render quantum) aunque el JS
+  // nunca lo polee: eran CPU del hilo de audio pura. Goniómetro + bandas se
+  // construyen lazy en ensurePremiumBranch() (solo la suite los usa).
   // FIX (informe DSP agente 3): maxDecibels era -6 → en getByteFrequencyData
-  // todo contenido por encima de -6 dBFS satura a 255: un master caliente
-  // (true peak ≈ -0.1 dBFS, lo NORMAL después del limiter) mostraba el
-  // espectro "recortado" arriba. Con 0 dBFS de techo, el rango 0..255 mapea
-  // [-90, 0] dBFS con headroom completo. Los visualizadores consumen los
-  // bytes como intensidad relativa (/255), sin conversiones dB hardcodeadas,
-  // así que el cambio es puramente un remap del display.
-  const analyserL = ctx.createAnalyser();
-  analyserL.fftSize = 2048;
-  analyserL.smoothingTimeConstant = 0;
-  analyserL.minDecibels = -90;
-  analyserL.maxDecibels = 0;
-  const analyserR = ctx.createAnalyser();
-  analyserR.fftSize = 2048;
-  analyserR.smoothingTimeConstant = 0;
-  analyserR.minDecibels = -90;
-  analyserR.maxDecibels = 0;
-  try { splitter.connect(analyserL, 0); } catch { /* ignore */ }
-  try { splitter.connect(analyserR, 1); } catch { /* ignore */ }
+  // todo contenido por encima de -6 dBFS satura a 255 (master caliente ≈ 0
+  // dBFS mostraba el espectro "recortado"). Con techo 0 dBFS el rango 0..255
+  // mapea [-90, 0] con headroom completo; los visualizadores usan los bytes
+  // como intensidad relativa, así que es un remap puro del display.
+  const analyserWaterfall = ctx.createAnalyser();
+  analyserWaterfall.fftSize = 2048;
+  analyserWaterfall.smoothingTimeConstant = 0.65;
+  analyserWaterfall.minDecibels = -90;
+  analyserWaterfall.maxDecibels = 0;
+  try { splitter.connect(analyserWaterfall, 0); } catch { /* ignore */ }
 
-  // Goniometer analysers (1024 FFT, fast response).
+  Object.assign(tap, {
+    ctx, source, splitter, masterOut, mediaSource,
+    sourceType,
+    sourceEl: sourceType === 'media-element' ? audioEl : null,
+    analyserWaterfall,
+    analyserGonioL: null, analyserGonioR: null,
+    bandAnalysers: [], bandFilters: [],
+    ready: true,
+  });
+
+  const lgState = lgmdm().state ?? (lgmdm().state = {} as NonNullable<ReturnType<typeof lgmdm>['state']>);
+  lgState.audio = lgState.audio || {};
+  lgState.audio.tap = tap;
+  return tap;
+}
+
+// audit 2026-12 (real-time audit): rama goniómetro + bandas, lazy. En Web
+// Audio el FFT de un AnalyserNode corre en el hilo de audio (render quantum)
+// aunque el JS nunca lo polee — estos ~8 analysers + 6 biquads (solo la suite
+// premium los usa) se pagaban con la suite cerrada. Idempotente: se reconstruye
+// tras teardownAudioTap() (cambio de fuente).
+export function ensurePremiumBranch(): AudioTap | null {
+  if (!tap.ready || !tap.ctx || !tap.splitter) return null;
+  if (tap.analyserGonioL && tap.bandAnalysers.length) return tap;
+  const ctx = tap.ctx;
+  const splitter = tap.splitter;
+
+  // Goniometer analysers (1024 FFT, fast response). maxDecibels=0: mismo
+  // fix de techo que el resto (ver ensureAudioTap).
   const analyserGonioL = ctx.createAnalyser();
   analyserGonioL.fftSize = 1024;
   analyserGonioL.smoothingTimeConstant = 0;
@@ -169,21 +193,6 @@ export function ensureAudioTap(candidate?: AudioNode | HTMLAudioElement): AudioT
   analyserGonioR.maxDecibels = 0;
   try { splitter.connect(analyserGonioL, 0); } catch { /* ignore */ }
   try { splitter.connect(analyserGonioR, 1); } catch { /* ignore */ }
-
-  // Pro-visualizer analysers.
-  const analyserWaterfall = ctx.createAnalyser();
-  analyserWaterfall.fftSize = 2048;
-  analyserWaterfall.smoothingTimeConstant = 0.65;
-  analyserWaterfall.minDecibels = -90;
-  analyserWaterfall.maxDecibels = 0;
-  try { splitter.connect(analyserWaterfall, 0); } catch { /* ignore */ }
-
-  const analyserAurora = ctx.createAnalyser();
-  analyserAurora.fftSize = 2048;
-  analyserAurora.smoothingTimeConstant = 0.78;
-  analyserAurora.minDecibels = -90;
-  analyserAurora.maxDecibels = 0;
-  try { splitter.connect(analyserAurora, 0); } catch { /* ignore */ }
 
   const bandAnalysers: AnalyserNode[][] = [];
   const bandFilters: BiquadFilterNode[][] = [];
@@ -214,31 +223,16 @@ export function ensureAudioTap(candidate?: AudioNode | HTMLAudioElement): AudioT
     bandFilters.push([fL, fR]);
   }
 
-  Object.assign(tap, {
-    ctx, source, splitter, masterOut, mediaSource,
-    sourceType,
-    sourceEl: sourceType === 'media-element' ? audioEl : null,
-    analyserL, analyserR,
-    analyserGonioL, analyserGonioR, analyserWaterfall, analyserAurora,
-    bandAnalysers, bandFilters,
-    ready: true,
-  });
-
-  const lgState = lgmdm().state ?? (lgmdm().state = {} as NonNullable<ReturnType<typeof lgmdm>['state']>);
-  lgState.audio = lgState.audio || {};
-  lgState.audio.tap = tap;
+  Object.assign(tap, { analyserGonioL, analyserGonioR, bandAnalysers, bandFilters });
   return tap;
 }
 
 export function teardownAudioTap(): void {
   if (!tap.ready) return;
   safeDisconnect(tap.splitter);
-  safeDisconnect(tap.analyserL);
-  safeDisconnect(tap.analyserR);
   safeDisconnect(tap.analyserGonioL);
   safeDisconnect(tap.analyserGonioR);
   safeDisconnect(tap.analyserWaterfall);
-  safeDisconnect(tap.analyserAurora);
   tap.bandAnalysers.forEach((pair) => pair.forEach(safeDisconnect));
   tap.bandFilters.forEach((pair) => pair.forEach(safeDisconnect));
   if (tap.sourceType === 'media-element') {
@@ -248,8 +242,8 @@ export function teardownAudioTap(): void {
   Object.assign(tap, {
     ready: false, ctx: null, source: null, splitter: null, masterOut: null,
     mediaSource: null, sourceType: null, sourceEl: null,
-    analyserL: null, analyserR: null, analyserGonioL: null, analyserGonioR: null,
-    analyserWaterfall: null, analyserAurora: null,
+    analyserWaterfall: null,
+    analyserGonioL: null, analyserGonioR: null,
     bandAnalysers: [], bandFilters: [],
   });
   const lgState = lgmdm().state;
@@ -262,6 +256,7 @@ export function getTap(): AudioTap {
 
 export const audioTap = Object.freeze({
   ensure: ensureAudioTap,
+  ensurePremiumBranch,
   teardown: teardownAudioTap,
   bandSpecs: BAND_SPECS,
   getTap,
