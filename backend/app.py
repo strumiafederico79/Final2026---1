@@ -60,10 +60,12 @@ try:
     from .routers import (
         create_advanced_dsp_router,
         create_ai_router,
+        create_album_router,
         create_analysis_router,
         create_audio_router,
         create_auth_router,
         create_dashboard_router,
+        create_delivery_router,
         create_info_router,
         create_jobs_router,
         create_library_router,
@@ -88,10 +90,12 @@ except ImportError:  # pragma: no cover - fallback for direct script execution
     from routers import (
         create_advanced_dsp_router,
         create_ai_router,
+        create_album_router,
         create_analysis_router,
         create_audio_router,
         create_auth_router,
         create_dashboard_router,
+        create_delivery_router,
         create_info_router,
         create_jobs_router,
         create_library_router,
@@ -471,7 +475,7 @@ async def lifespan(app: FastAPI):
     logger.info("LGMDM Graceful shutdown complete")
 
 app = FastAPI(title="Audio Mastering API", version="7.0.1", lifespan=lifespan)
-FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "https://masteringstudio.duckdns.org").rstrip("/")
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "https://pgraudio.duckdns.org").rstrip("/")
 CORS_ORIGINS = [origin.strip().rstrip("/") for origin in os.getenv("CORS_ORIGINS", FRONTEND_ORIGIN).split(",") if origin.strip()]
 
 # FIX testing: si TESTING=1, desactivar el rate limiter (slowapi limita logins
@@ -1118,6 +1122,20 @@ app.include_router(create_library_router(
 app.include_router(create_reference_library_router(
     reference_library_module=ref_lib,
     reference_library_dir=REFERENCE_LIBRARY_DIR,
+    current_user_dependency=get_current_user,
+), dependencies=[Depends(get_current_user)])
+
+# Modo Álbum/EP (recomendación LANDR-gap #3): consistencia de loudness entre
+# pistas de la librería + descarga de renders nivelados.
+app.include_router(create_album_router(
+    library_module=library,
+    library_dir=LIBRARY_DIR,
+    processed_dir=PROCESSED_DIR,
+    current_user_dependency=get_current_user,
+), dependencies=[Depends(get_current_user)])
+# Chequeo de entrega por plataforma (recomendación LANDR-gap #5): simulación
+# del normalizador de streaming sobre las métricas del master.
+app.include_router(create_delivery_router(
     current_user_dependency=get_current_user,
 ), dependencies=[Depends(get_current_user)])
 # dashboard mezcla un GET normal con un WebSocket — el WS no puede llevar
